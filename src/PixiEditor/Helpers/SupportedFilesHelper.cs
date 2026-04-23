@@ -1,37 +1,53 @@
-﻿using Avalonia.Platform.Storage;
-using PixiEditor.Models.Files;
+﻿using System.IO;
+using PixiEditor.Models.Enums;
 using PixiEditor.Models.IO;
-using PixiEditor.UI.Common.Localization;
 
 namespace PixiEditor.Helpers;
 
 internal class SupportedFilesHelper
 {
+    static Dictionary<FileType, FileTypeDialogData> fileTypeDialogsData;
+    static List<FileTypeDialogData> allFileTypeDialogsData;
     public static string[] AllSupportedExtensions { get; private set; }
     public static string[] PrimaryExtensions { get; private set; }
 
-    public static List<IoFileType> FileTypes { get; private set; }
-
-    public static void InitFileTypes(IEnumerable<IoFileType> fileTypes)
+    static SupportedFilesHelper()
     {
-        FileTypes = fileTypes.ToList();
+        fileTypeDialogsData = new Dictionary<FileType, FileTypeDialogData>();
+        allFileTypeDialogsData = new List<FileTypeDialogData>();
 
-        AllSupportedExtensions = FileTypes.SelectMany(i => i.Extensions).ToArray();
-        PrimaryExtensions = FileTypes.Select(i => i.PrimaryExtension).ToArray();
+        var allFormats = Enum.GetValues(typeof(FileType)).Cast<FileType>().ToList();
+
+        foreach (var format in allFormats)
+        {
+            var fileTypeDialogData = new FileTypeDialogData(format);
+            if (format != FileType.Unset)
+                fileTypeDialogsData[format] = fileTypeDialogData;
+
+            allFileTypeDialogsData.Add(fileTypeDialogData);
+        }
+
+        AllSupportedExtensions = fileTypeDialogsData.SelectMany(i => i.Value.Extensions).ToArray();
+        PrimaryExtensions = fileTypeDialogsData.Select(i => i.Value.PrimaryExtension).ToArray();
     }
 
-    public static string FixFileExtension(string pathWithOrWithoutExtension, IoFileType requestedType)
+    public static FileTypeDialogData GetFileTypeDialogData(FileType type)
     {
-        if (requestedType == null)
+        return allFileTypeDialogsData.Where(i => i.FileType == type).Single();
+    }
+
+    public static string FixFileExtension(string pathWithOrWithoutExtension, FileType requestedType)
+    {
+        if (requestedType == FileType.Unset)
             throw new ArgumentException("A valid filetype is required", nameof(requestedType));
 
-        var typeFromPath = ParseImageFormat(Path.GetExtension(pathWithOrWithoutExtension));
-        if (typeFromPath != null && typeFromPath == requestedType)
+        var typeFromPath = SupportedFilesHelper.ParseImageFormat(Path.GetExtension(pathWithOrWithoutExtension));
+        if (typeFromPath != FileType.Unset && typeFromPath == requestedType)
             return pathWithOrWithoutExtension;
-        return AppendExtension(pathWithOrWithoutExtension, requestedType);
+        return AppendExtension(pathWithOrWithoutExtension, SupportedFilesHelper.GetFileTypeDialogData(requestedType));
     }
 
-    public static string AppendExtension(string path, IoFileType data)
+    public static string AppendExtension(string path, FileTypeDialogData data)
     {
         string ext = data.Extensions.First();
         string filename = Path.GetFileName(path);
@@ -41,116 +57,58 @@ internal class SupportedFilesHelper
         return Path.Combine(Path.GetDirectoryName(path), filename);
     }
 
-    public static bool IsSupported(string path)
+    public static bool IsSupportedFile(string path)
     {
         var ext = Path.GetExtension(path.ToLower());
-        if (string.IsNullOrEmpty(ext))
-        {
-            ext = $".{path.ToLower()}";
-        }
-
         return IsExtensionSupported(ext);
     }
 
     public static bool IsExtensionSupported(string fileExtension)
     {
-        return AllSupportedExtensions.Contains(fileExtension, StringComparer.OrdinalIgnoreCase);
+        return AllSupportedExtensions.Contains(fileExtension);
+    }
+    public static FileType ParseImageFormat(string extension)
+    {
+        var allExts = fileTypeDialogsData.Values.ToList();
+        var fileData = allExts.Where(i => i.Extensions.Contains(extension)).SingleOrDefault();
+        if (fileData != null)
+            return fileData.FileType;
+        return FileType.Unset;
     }
 
-    public static IoFileType? ParseImageFormat(string extension)
+    public static List<FileTypeDialogData> GetAllSupportedFileTypes(bool includePixi)
     {
-        var allExts = FileTypes;
-        var fileData = allExts.SingleOrDefault(i => i.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
-        return fileData;
+        var allExts = fileTypeDialogsData.Values.ToList();
+        if (!includePixi)
+            allExts.RemoveAll(item => item.FileType == FileType.Pixi);
+        return allExts;
     }
 
-    public static List<IoFileType> GetAllSupportedFileTypes(FileTypeDialogDataSet.SetKind setKind)
+    public static string BuildSaveFilter(bool includePixi)
     {
-        if (setKind.HasFlag(FileTypeDialogDataSet.SetKind.Any))
-        {
-            return FileTypes.ToList();
-        }
-
-        var separatedKinds = setKind.GetFlags();
-        List<IoFileType> allExts = new();
-        foreach (var separatedKind in separatedKinds)
-        {
-            if(separatedKind == FileTypeDialogDataSet.SetKind.None) continue;
-
-            allExts.AddRange(FileTypes.Where(i => i.SetKind.HasFlag(separatedKind)));
-        }
-
-        // Places GIF as a default option for a video
-        if (setKind == FileTypeDialogDataSet.SetKind.Video)
-        {
-           return allExts.Distinct().OrderBy(x => x.SetKind.GetFlags().Count()).ToList();
-        }
-
-        return allExts.Distinct().ToList();
-    }
-
-    public static List<FilePickerFileType> BuildSaveFilter(
-        FileTypeDialogDataSet.SetKind setKind = FileTypeDialogDataSet.SetKind.Any)
-    {
-        var allSupportedExtensions = GetAllSupportedFileTypes(setKind).Where(x => x.CanSave).ToList();
-        var filter = allSupportedExtensions.Select(i => i.SaveFilter).ToList();
+        var allSupportedExtensions = GetAllSupportedFileTypes(includePixi);
+        var filter = string.Join("|", allSupportedExtensions.Select(i => i.SaveFilter));
 
         return filter;
     }
 
-    public static (IoFileType? type, string path) GetSaveFileTypeAndPath(FileTypeDialogDataSet.SetKind setKind,
-        IStorageFile file, FilePickerFileType fileType)
+    public static FileType GetSaveFileTypeFromFilterIndex(bool includePixi, int filterIndex)
     {
-        var allSupportedExtensions = GetAllSupportedFileTypes(setKind);
-
-        var localPath = file.TryGetLocalPath();
-
-        if (localPath is null)
-            // Once we add Android/Browser support, something like ExportFilePopup might need a rework anyways
-            throw new NullReferenceException(
-                $"{nameof(GetSaveFileTypeAndPath)}() currently does not support platforms that do not support TryGetLocalPath().");
-
-        var extension = Path.GetExtension(localPath);
-        var fromProvidedFileType = GetIoFileType(allSupportedExtensions, fileType);
-
-        if (extension == string.Empty)
-            return FallbackFileType();
-
-        var fromExtensionType = allSupportedExtensions.SingleOrDefault(i =>
-            i.CanSave && i.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
-
-        return fromExtensionType is null
-            ? FallbackFileType()
-            : (fromExtensionType, localPath);
-
-        // Do not use Path.ChangeExtension, use might choose a file like 'interesting.file.name' where we don't want to change the extension from .name
-        (IoFileType type, string path) FallbackFileType() =>
-            (fromProvidedFileType, $"{localPath}{fromProvidedFileType.PrimaryExtension}");
+        var allSupportedExtensions = GetAllSupportedFileTypes(includePixi);
+        //filter index starts at 1 for some reason
+        int index = filterIndex - 1;
+        if (allSupportedExtensions.Count <= index)
+            return FileType.Unset;
+        return allSupportedExtensions[index].FileType;
     }
 
-    private static IoFileType? GetIoFileType(List<IoFileType> fromTypes, FilePickerFileType fileType)
+    public static string BuildOpenFilter()
     {
-        foreach (var pattern in fileType.Patterns.Select(x => x.TrimStart('*')))
-        {
-            var foundType =
-                fromTypes.FirstOrDefault(x => x.Extensions.Contains(pattern, StringComparer.OrdinalIgnoreCase));
-            if (foundType != null)
-                return foundType;
-        }
+        var any = new FileTypeDialogDataSet(FileTypeDialogDataSet.SetKind.Any).GetFormattedTypes();
+        var pixi = new FileTypeDialogDataSet(FileTypeDialogDataSet.SetKind.Pixi).GetFormattedTypes();
+        var images = new FileTypeDialogDataSet(FileTypeDialogDataSet.SetKind.Images).GetFormattedTypes();
 
-        return null;
-    }
-
-    public static List<FilePickerFileType> BuildOpenFilter()
-    {
-        var any = new FileTypeDialogDataSet(FileTypeDialogDataSet.SetKind.Any).GetFormattedTypes(true);
-        return any.ToList();
-    }
-
-    public static bool IsRasterFormat(string fileExtension)
-    {
-        return FileTypes.Any(i =>
-            i.Extensions.Contains(fileExtension, StringComparer.OrdinalIgnoreCase) &&
-            i.SetKind.HasFlag(FileTypeDialogDataSet.SetKind.Image));
+        var filter = any + "|" + pixi + "|" + images;
+        return filter;
     }
 }

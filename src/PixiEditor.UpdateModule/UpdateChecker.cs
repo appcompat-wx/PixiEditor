@@ -19,8 +19,7 @@ public class UpdateChecker
     public ReleaseInfo LatestReleaseInfo { get; private set; }
 
     private UpdateChannel _channel;
-
-    public UpdateChannel Channel
+    public UpdateChannel Channel 
     {
         get => _channel;
         set
@@ -46,7 +45,7 @@ public class UpdateChecker
     {
         return ExtractVersionString(originalVer) != ExtractVersionString(newVer);
     }
-
+    
     /// <summary>
     ///     Checks if originalVer is smaller than newVer
     /// </summary>
@@ -60,17 +59,18 @@ public class UpdateChecker
 
         if (normalizedOriginal == normalizedNew) return false;
 
-        if (!Version.TryParse(normalizedOriginal, out Version original))
-        {
-            throw new ArgumentException($"Invalid version string: {normalizedOriginal}");
-        }
+        bool parsed = TryParseToFloatVersion(normalizedOriginal, out float orgFloat);
+        if (!parsed) throw new Exception($"Couldn't parse version {originalVer} to float.");
 
-        if (!Version.TryParse(normalizedNew, out Version newVersion))
-        {
-            throw new ArgumentException($"Invalid version string: {normalizedNew}");
-        }
+        parsed = TryParseToFloatVersion(normalizedNew, out float newFloat);
+        if (!parsed) throw new Exception($"Couldn't parse version {newVer} to float.");
 
-        return original < newVersion;
+        return orgFloat < newFloat;
+    }
+
+    private static bool TryParseToFloatVersion(string normalizedString, out float ver)
+    {
+        return float.TryParse(normalizedString.Replace(".", string.Empty).Insert(1, "."), NumberStyles.Any, CultureInfo.InvariantCulture, out ver);
     }
 
     public async Task<bool> CheckUpdateAvailable()
@@ -78,55 +78,25 @@ public class UpdateChecker
         LatestReleaseInfo = await GetLatestReleaseInfoAsync(Channel.ApiUrl);
         return CheckUpdateAvailable(LatestReleaseInfo);
     }
-    
-    public void SetLatestReleaseInfo(ReleaseInfo releaseInfo)
-    {
-        LatestReleaseInfo = releaseInfo;
-    }
 
     public bool CheckUpdateAvailable(ReleaseInfo latestRelease)
     {
         if (latestRelease == null || string.IsNullOrEmpty(latestRelease.TagName)) return false;
         if (CurrentVersionTag == null) return false;
-
+        
         return latestRelease.WasDataFetchSuccessful && VersionDifferent(CurrentVersionTag, latestRelease.TagName);
     }
 
     public bool IsUpdateCompatible(string[] incompatibleVersions)
     {
-        string extractedVersion = ExtractVersionString(CurrentVersionTag);
-        bool containsVersion = incompatibleVersions.Select(x => x.Trim()).Contains(extractedVersion);
-        if (containsVersion)
-        {
-            return false;
-        }
-
-        Version biggestIncompatibleVersion = incompatibleVersions
-            .Select(x => Version.TryParse(ExtractVersionString(x), out Version version) ? version : null)
-            .Where(x => x != null)
-            .OrderByDescending(x => x)
-            .FirstOrDefault();
-
-        if (biggestIncompatibleVersion == null)
-        {
-            return true;
-        }
-
-        Version currentVersion = Version.TryParse(ExtractVersionString(CurrentVersionTag), out Version version) ? version : null;
-
-        bool biggestVersionBiggerThanCurrent =
-            biggestIncompatibleVersion >= currentVersion;
-
-        return !biggestVersionBiggerThanCurrent;
+        return !incompatibleVersions.Select(x => x.Trim()).Contains(ExtractVersionString(CurrentVersionTag));
     }
 
     public async Task<bool> IsUpdateCompatible()
     {
         string[] incompatibleVersions = await GetUpdateIncompatibleVersionsAsync(LatestReleaseInfo.TagName);
         bool isDowngrading = VersionSmaller(LatestReleaseInfo.TagName, CurrentVersionTag);
-        return
-            IsUpdateCompatible(incompatibleVersions) &&
-            !isDowngrading; // Incompatible.json doesn't support backwards compatibility, thus downgrading always means update is not compatble
+        return IsUpdateCompatible(incompatibleVersions) && !isDowngrading; // Incompatible.json doesn't support backwards compatibility, thus downgrading always means update is not compatble
     }
 
     public async Task<string[]> GetUpdateIncompatibleVersionsAsync(string tag)
@@ -164,7 +134,7 @@ public class UpdateChecker
     private static string ExtractVersionString(string versionString)
     {
         if (string.IsNullOrEmpty(versionString)) return string.Empty;
-
+        
         for (int i = 0; i < versionString.Length; i++)
         {
             if (!char.IsDigit(versionString[i]) && versionString[i] != '.')
@@ -172,7 +142,7 @@ public class UpdateChecker
                 return versionString[..i];
             }
         }
-
+        
         return versionString;
     }
 }

@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
-using Avalonia.Media.Imaging;
+using System.Windows;
+using System.Windows.Media;
 
 namespace PixiEditor.Helpers.Converters;
 
@@ -8,15 +9,10 @@ internal class ScaleToBitmapScalingModeConverter : SingleInstanceConverter<Scale
     public override object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         if (value is not double scale)
-            return BitmapInterpolationMode.None;
-        return Calculate(scale);
-    }
-
-    public static BitmapInterpolationMode Calculate(double scale)
-    {
+            return DependencyProperty.UnsetValue;
         if (scale < 1)
-            return BitmapInterpolationMode.HighQuality;
-        return BitmapInterpolationMode.None;
+            return BitmapScalingMode.HighQuality;
+        return BitmapScalingMode.NearestNeighbor;
     }
 
     public override object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

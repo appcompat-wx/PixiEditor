@@ -1,6 +1,7 @@
-﻿using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes;
-using PixiEditor.ChangeableDocument.Changes.Drawing;
-using Drawie.Backend.Core.Numerics;
+﻿using PixiEditor.ChangeableDocument.Changes.Drawing;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
 
 namespace PixiEditor.ChangeableDocument.Changes.Structure;
 
@@ -9,42 +10,36 @@ internal sealed class ApplyMask_Change : Change
     private Guid structureMemberGuid;
 
     private CommittedChunkStorage? savedChunks;
-    private int frame;
 
     [GenerateMakeChangeAction]
-    public ApplyMask_Change(Guid structureMemberGuid, int frame)
+    public ApplyMask_Change(Guid structureMemberGuid)
     {
         this.structureMemberGuid = structureMemberGuid;
-        this.frame = frame;
     }
-
+        
     public override bool InitializeAndValidate(Document target)
     {
         var member = target.FindMember(structureMemberGuid);
-        bool isValid = member is ImageLayerNode && member.EmbeddedMask is not null;
+        bool isValid = member is not (null or Folder) && member.Mask is not null;
 
         return isValid;
     }
 
-    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply,
-        out bool ignoreInUndo)
+    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply, out bool ignoreInUndo)
     {
-        var layer = target.FindMemberOrThrow<ImageLayerNode>(structureMemberGuid)!;
-        var layerImage = layer.GetLayerImageAtFrame(frame);
-        layerImage.EnqueueApplyMask(layer.EmbeddedMask);
+        var layer = (Layer)target.FindMember(structureMemberGuid)!;
+        layer!.LayerImage.EnqueueApplyMask(layer.Mask!);
         ignoreInUndo = false;
-        var layerInfo = new LayerImageArea_ChangeInfo(structureMemberGuid, layerImage.FindAffectedArea());
-        savedChunks = new CommittedChunkStorage(layerImage, layerInfo.Area.Chunks);
-
-        layerImage.CommitChanges();
+        var layerInfo = new LayerImageArea_ChangeInfo(structureMemberGuid, layer.LayerImage.FindAffectedArea());
+        savedChunks = new CommittedChunkStorage(layer.LayerImage, layerInfo.Area.Chunks);
+        
+        layer.LayerImage.CommitChanges();
         return layerInfo;
     }
 
     public override OneOf<None, IChangeInfo, List<IChangeInfo>> Revert(Document target)
     {
-        var affected =
-            DrawingChangeHelper.ApplyStoredChunksDisposeAndSetToNull(target, structureMemberGuid, false, frame,
-                ref savedChunks);
+        var affected = DrawingChangeHelper.ApplyStoredChunksDisposeAndSetToNull(target, structureMemberGuid, false, ref savedChunks);
         return new LayerImageArea_ChangeInfo(structureMemberGuid, affected);
     }
 }

@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "./LocalizationDataSchema.json",
   "Languages": [
     {
@@ -13,43 +13,42 @@
       "code": "pl",
       "localeFileName": "pl.json",
       "iconFileName": "pl.png",
-      "lastUpdated": "2026-04-18 09:49:05"
+      "lastUpdated": "2023-12-14 16:59:56"
     },
     {
       "name": "Deutsch",
       "code": "de",
       "localeFileName": "de.json",
       "iconFileName": "de.png",
-      "lastUpdated": "2026-04-12 14:11:55"
+      "lastUpdated": "2023-12-14 16:40:04"
     },
     {
       "name": "Español",
       "code": "es",
       "localeFileName": "es.json",
       "iconFileName": "es.png",
-      "lastUpdated": "2025-09-11 01:59:19"
+      "lastUpdated": "2023-05-17 18:46:19"
     },
     {
       "name": "中文",
       "code": "zh",
-      "remoteCode": "zh-CN",
       "localeFileName": "zh.json",
       "iconFileName": "zh.png",
-      "lastUpdated": "2023-05-15 03:23:28"
+      "lastUpdated": "2023-08-14 07:59:43"
     },
     {
       "name": "Русский",
       "code": "ru",
       "localeFileName": "ru.json",
       "iconFileName": "ru.png",
-      "lastUpdated": "2026-03-22 17:18:05"
+      "lastUpdated": "2023-12-14 16:54:15"
     },
     {
       "name": "Українська",
       "code": "uk",
       "localeFileName": "uk.json",
       "iconFileName": "uk.png",
-      "lastUpdated": "2026-04-17 17:28:15"
+      "lastUpdated": "2023-12-14 16:56:58"
     },
     {
       "name": "عربي",
@@ -57,56 +56,42 @@
       "localeFileName": "ar.json",
       "iconFileName": "ar.png",
       "rightToLeft": true,
-      "lastUpdated": "2026-04-10 13:42:52"
+      "lastUpdated": "2023-12-14 17:25:23"
     },
     {
       "name": "Čeština",
       "code": "cs",
       "localeFileName": "cs.json",
       "iconFileName": "cs.png",
-      "lastUpdated": "2026-04-17 19:41:56"
+      "lastUpdated": "2023-12-14 20:10:32"
     },
     {
       "name": "Português (Brasil)",
       "code": "pt-br",
       "localeFileName": "pt-br.json",
       "iconFileName": "pt-br.png",
-      "lastUpdated": "2023-07-06 02:00:39"
+      "lastUpdated": "2023-07-06 04:00:53"
     },
     {
       "name": "Magyar",
       "code": "hu",
       "localeFileName": "hu.json",
       "iconFileName": "hu.png",
-      "lastUpdated": "2023-05-08 22:07:37"
-    },
-    {
-      "name": "Türkçe",
-      "code": "tr",
-      "localeFileName": "tr.json",
-      "iconFileName": "tr.png",
-      "lastUpdated": "2025-08-07 18:24:00"
-    },
-    {
-      "name": "Français",
-      "code": "fr",
-      "localeFileName": "fr.json",
-      "iconFileName": "fr.png",
-      "lastUpdated": "2026-04-15 12:21:23"
+      "lastUpdated": "2023-05-09 00:07:37"
     },
     {
       "name": "Italiano",
       "code": "it",
       "localeFileName": "it.json",
       "iconFileName": "it.png",
-      "lastUpdated": "2026-04-17 21:09:22"
+      "lastUpdated": "2023-06-25 14:44:38"
     },
     {
-      "name": "Indonesia",
-      "code": "id",
-      "localeFileName": "id.json",
-      "iconFileName": "id.png",
-      "lastUpdated": "2026-04-11 10:54:19"
+      "name": "Türkçe",
+      "code": "tr",
+      "localeFileName": "tr.json",
+      "iconFileName": "tr.png",
+      "lastUpdated": "2023-06-29 22:44:34"
     }
   ]
 }

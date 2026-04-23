@@ -1,4 +1,6 @@
-﻿using System.Text.Json;
+﻿using System.IO;
+using Newtonsoft.Json;
+using PixiEditor.Models.DataHolders;
 
 namespace PixiEditor.Models.Commands;
 
@@ -15,6 +17,7 @@ internal class ShortcutFile
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            File.Create(Path).Dispose();
         }
     }
 
@@ -36,17 +39,16 @@ internal class ShortcutFile
             Shortcuts = shortcuts.ToList(),
         };
 
-        File.WriteAllText(Path, JsonSerializer.Serialize(template));
+        File.WriteAllText(Path, JsonConvert.SerializeObject(template));
     }
 
     public ShortcutsTemplate LoadTemplate() => LoadTemplate(Path);
 
     public static ShortcutsTemplate LoadTemplate(string path)
     {
-        var info = new FileInfo(path);
-        if (!info.Exists || info.Length == 0)
-            return new ShortcutsTemplate();
-        
-        return JsonSerializer.Deserialize<ShortcutsTemplate>(File.ReadAllText(path)) ?? new ShortcutsTemplate();
+        var template = JsonConvert.DeserializeObject<ShortcutsTemplate>(File.ReadAllText(path));
+        if (template == null) return new ShortcutsTemplate();
+
+        return template;
     }
 }

@@ -1,6 +1,6 @@
 ﻿using System.Runtime.Serialization;
-using PixiEditor.Extensions.Exceptions;
-using PixiEditor.UI.Common.Localization;
+using PixiEditor.Extensions.Common.Localization;
+using PixiEditor.Models.Localization;
 
 namespace PixiEditor.Exceptions;
 

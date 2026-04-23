@@ -1,15 +1,15 @@
 ﻿using System.Diagnostics;
-using Avalonia.Media;
-using PixiEditor.Models.Commands.CommandContext;
+using System.Windows.Input;
+using System.Windows.Media;
+using PixiEditor.Extensions.Common.Localization;
 using PixiEditor.Models.Commands.Evaluators;
-using PixiEditor.Models.Input;
-using PixiEditor.UI.Common.Localization;
-using PixiEditor.ViewModels;
+using PixiEditor.Models.DataHolders;
+using PixiEditor.Models.Localization;
 
 namespace PixiEditor.Models.Commands.Commands;
 
 [DebuggerDisplay("{InternalName,nq} ('{DisplayName,nq}')")]
-internal abstract partial class Command : PixiObservableObject
+internal abstract partial class Command : NotifyableObject
 {
     private KeyCombination _shortcut;
 
@@ -17,7 +17,7 @@ internal abstract partial class Command : PixiObservableObject
 
     public string InternalName { get; init; }
 
-    public string Icon { get; init; }
+    public string IconPath { get; init; }
 
     public IconEvaluator IconEvaluator { get; init; }
 
@@ -34,27 +34,14 @@ internal abstract partial class Command : PixiObservableObject
         get => _shortcut;
         set
         {
-            var oldValue = _shortcut;
-            if (SetProperty(ref _shortcut, value))
+            if (SetProperty(ref _shortcut, value, out var oldValue))
             {
                 ShortcutChanged?.Invoke(this, new(oldValue, value));
             }
         }
     }
-    
-    public Type[]? ShortcutContexts { get; init; }
-
-    public string? MenuItemPath { get; init; }
-
-    public int MenuItemOrder { get; init; } = 100;
-
-    public CommandPermissions InvokePermissions { get; init; } = CommandPermissions.Owner;
-    public string[]? ExplicitPermissions { get; init; }
-
-    public bool ShowInSearch { get; set; } = true;
 
     public event ShortcutChangedEventHandler ShortcutChanged;
-    public event Action CanExecuteChanged;
 
     public abstract object GetParameter();
 
@@ -62,7 +49,7 @@ internal abstract partial class Command : PixiObservableObject
     {
         Methods = new(this, onExecute, canExecute);
         ILocalizationProvider.Current.OnLanguageChanged += OnLanguageChanged;
-        /*InputLanguageManager.Current.InputLanguageChanged += (_, _) => this.OnPropertyChanged(nameof(Shortcut)); TODO: Didn't find implementation of this in Avalonia*/
+        InputLanguageManager.Current.InputLanguageChanged += (_, _) => RaisePropertyChanged(nameof(Shortcut));
     }
 
     private void OnLanguageChanged(Language obj)
@@ -70,30 +57,15 @@ internal abstract partial class Command : PixiObservableObject
         DisplayName = new LocalizedString(DisplayName.Key, DisplayName.Parameters);
         Description = new LocalizedString(Description.Key, Description.Parameters);
 
-        OnPropertyChanged(nameof(DisplayName));
-        OnPropertyChanged(nameof(Description));
+        RaisePropertyChanged(nameof(DisplayName));
+        RaisePropertyChanged(nameof(Description));
     }
 
     public void Execute() => Methods.Execute(GetParameter());
 
-    public void Execute(CommandExecutionContext context, bool useContextParameter)
-    {
-        if (!useContextParameter)
-        {
-            context.Parameter = GetParameter();
-        }
-        
-        Methods.Execute(context);
-    }
-
     public bool CanExecute() => Methods.CanExecute(GetParameter());
 
-    public IImage GetIcon() => IconEvaluator == null ? null : IconEvaluator.CallEvaluate(this, GetParameter());
+    public ImageSource GetIcon() => IconEvaluator.CallEvaluate(this, GetParameter());
 
     public delegate void ShortcutChangedEventHandler(Command command, ShortcutChangedEventArgs args);
-
-    public void OnCanExecuteChanged()
-    {
-        CanExecuteChanged?.Invoke();
-    }
 }

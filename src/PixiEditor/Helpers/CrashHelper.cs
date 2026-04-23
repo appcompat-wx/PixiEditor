@@ -1,36 +1,33 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
+using System.Windows.Input;
 using ByteSizeLib;
 using Hardware.Info;
-using PixiEditor.Models.AnalyticsAPI;
-using PixiEditor.Models.ExceptionHandling;
-using PixiEditor.ViewModels.Document;
+using PixiEditor.Models.DataHolders;
+using Mouse = System.Windows.Input.Mouse;
 
 namespace PixiEditor.Helpers;
 
-internal partial class CrashHelper
+internal class CrashHelper
 {
     private readonly IHardwareInfo hwInfo;
 
-    public static void SaveCrashInfo(Exception exception, IEnumerable<DocumentViewModel> documents)
+    public static void SaveCrashInfo(Exception exception)
     {
         try
         {
-            //TODO: proper implementation of Mouse.OverrideCursor = Cursors.Wait;
+            Mouse.OverrideCursor = Cursors.Wait;
         }
         catch (Exception e)
         {
             exception = new AggregateException(exception, e);
         }
         
-        var report = CrashReport.Generate(exception, null);
-        report.TrySave(documents);
+        var report = CrashReport.Generate(exception);
+        report.TrySave();
         report.RestartToCrashReport();
     }
 
@@ -39,18 +36,11 @@ internal partial class CrashHelper
         hwInfo = new HardwareInfo();
     }
 
-    public void GetCPUInformation(StringBuilder builder, ApiCrashReport report)
+    public void GetCPUInformation(StringBuilder builder)
     {
         builder.AppendLine("CPU:");
         hwInfo.RefreshCPUList(false);
 
-        report.SystemInformation["CPUs"] = hwInfo.CpuList.Select(x => new
-        {
-            x.Name,
-            SpeedGhz = (x.CurrentClockSpeed / 1000f).ToString("F2", CultureInfo.InvariantCulture),
-            MaxSpeedGhz = (x.MaxClockSpeed / 1000f).ToString("F2", CultureInfo.InvariantCulture)
-        });
-        
         foreach (var processor in hwInfo.CpuList)
         {
             builder
@@ -61,17 +51,11 @@ internal partial class CrashHelper
         }
     }
 
-    public void GetGPUInformation(StringBuilder builder, ApiCrashReport report)
+    public void GetGPUInformation(StringBuilder builder)
     {
         builder.AppendLine("GPU:");
         hwInfo.RefreshVideoControllerList();
 
-        report.SystemInformation["GPUs"] = hwInfo.VideoControllerList.Select(x => new
-        {
-            x.Name,
-            x.DriverVersion
-        });
-        
         foreach (var gpu in hwInfo.VideoControllerList)
         {
             builder
@@ -81,19 +65,13 @@ internal partial class CrashHelper
         }
     }
 
-    public void GetMemoryInformation(StringBuilder builder, ApiCrashReport report)
+    public void GetMemoryInformation(StringBuilder builder)
     {
         builder.AppendLine("Memory:");
         hwInfo.RefreshMemoryStatus();
 
         var memInfo = hwInfo.MemoryStatus;
 
-        report.SystemInformation["Memory"] = new
-        {
-            memInfo.AvailablePhysical,
-            memInfo.TotalPhysical
-        };
-        
         builder
             .AppendLine($"  Available: {new ByteSize(memInfo.AvailablePhysical).ToString("", CultureInfo.InvariantCulture)}")
             .AppendLine($"  Total: {new ByteSize(memInfo.TotalPhysical).ToString("", CultureInfo.InvariantCulture)}");
@@ -105,7 +83,7 @@ internal partial class CrashHelper
             .AppendLine("\n-------Crash message-------")
             .Append(e.GetType().ToString())
             .Append(": ")
-            .AppendLine(TrimFilePaths(e.Message));
+            .AppendLine(e.Message);
         {
             var innerException = e.InnerException;
             while (innerException != null)
@@ -114,7 +92,7 @@ internal partial class CrashHelper
                     .Append("\n-----Inner exception-----\n")
                     .Append(innerException.GetType().ToString())
                     .Append(": ")
-                    .Append(TrimFilePaths(innerException.Message));
+                    .Append(innerException.Message);
                 innerException = innerException.InnerException;
             }
         }
@@ -134,49 +112,44 @@ internal partial class CrashHelper
         }
     }
 
-    public static string TrimFilePaths(string text) => FilePathRegex().Replace(text, "{{ FILE PATH }}");
-    
-    public static void SendExceptionInfo(Exception e, bool wait = false,
+    public static void SendExceptionInfoToWebhook(Exception e, bool wait = false,
         [CallerFilePath] string filePath = "<unknown>", [CallerMemberName] string memberName = "<unknown>")
     {
-        // TODO: quadruple check that this Task.Run is actually acceptable here
-        // I think it might not be because there is stuff about the main window in the crash report, so Avalonia is touched from a different thread (is it bad for avalonia?)
-        var task = Task.Run(() => SendExceptionInfoAsync(e, filePath, memberName));
+        var task = Task.Run(() => SendExceptionInfoToWebhookAsync(e, filePath, memberName));
         if (wait)
         {
             task.Wait();
         }
     }
 
-    public static async Task SendExceptionInfoAsync(Exception e, [CallerFilePath] string filePath = "<unknown>", [CallerMemberName] string memberName = "<unknown>")
+    public static async Task SendExceptionInfoToWebhookAsync(Exception e, [CallerFilePath] string filePath = "<unknown>", [CallerMemberName] string memberName = "<unknown>")
     {
-        // TODO: Proper DebugBuild checking
-        /*if (DebugViewModel.IsDebugBuild)
-            return;*/
-
-        var report = CrashReport.Generate(e, new NonCrashInfo(filePath, memberName));
-        
-        await SendReportToAnalyticsApiAsync(report);
+        if (DebugViewModel.IsDebugBuild)
+            return;
+        await SendReportTextToWebhookAsync(CrashReport.Generate(e), $"{filePath}; Method {memberName}");
     }
 
-    public static async Task SendReportToAnalyticsApiAsync(CrashReport report)
+    public static async Task SendReportTextToWebhookAsync(CrashReport report, string catchLocation = null)
     {
-        if (AnalyticsClient.GetAnalyticsUrl() is not { } analyticsUrl)
+        string reportText = report.ReportText;
+        if (catchLocation is not null)
         {
-            return;
+            reportText = $"The report was generated from an exception caught in {catchLocation}.\r\n{reportText}";
         }
 
+        byte[] bytes = Encoding.UTF8.GetBytes(reportText);
+        string filename = Path.GetFileNameWithoutExtension(report.FilePath) + ".txt";
+
+        MultipartFormDataContent formData = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(bytes, 0, bytes.Length), "crash-report", filename }
+        };
         try
         {
-            using var analyticsClient = new AnalyticsClient(analyticsUrl);
-            await analyticsClient.SendReportAsync(report.ApiReportJson);
+            using HttpClient httpClient = new HttpClient();
+            string url = BuildConstants.CrashReportWebhookUrl;
+            await httpClient.PostAsync(url, formData);
         }
         catch { }
     }
-
-    /// <summary>
-    /// Matches file paths with spaces when in quotes, otherwise not
-    /// </summary>
-    [GeneratedRegex(@"'([^']*[\/\\][^']*)'|(\S*[\/\\]\S*)")]
-    private static partial Regex FilePathRegex();
 }

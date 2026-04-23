@@ -1,34 +1,31 @@
-﻿using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Xaml.Interactivity;
+﻿using System.Windows;
+using Microsoft.Xaml.Behaviors;
 using PixiEditor.Models.Controllers;
 
 namespace PixiEditor.Helpers.Behaviours;
 
-internal class GlobalShortcutFocusBehavior : Behavior<Control>
+internal class GlobalShortcutFocusBehavior : Behavior<FrameworkElement>
 {
     protected override void OnAttached()
     {
         base.OnAttached();
-        AssociatedObject.GotFocus += AssociatedObject_GotKeyboardFocus;
-        AssociatedObject.LostFocus += AssociatedObject_LostKeyboardFocus;
+        AssociatedObject.GotKeyboardFocus += AssociatedObject_GotKeyboardFocus;
+        AssociatedObject.LostKeyboardFocus += AssociatedObject_LostKeyboardFocus;
     }
 
     protected override void OnDetaching()
     {
         base.OnDetaching();
-        AssociatedObject.GotFocus -= AssociatedObject_GotKeyboardFocus;
-        AssociatedObject.LostFocus -= AssociatedObject_LostKeyboardFocus;
-        ShortcutController.UnblockShortcutExecution("GlobalShortcutFocusBehavior");
+        AssociatedObject.GotKeyboardFocus -= AssociatedObject_GotKeyboardFocus;
+        AssociatedObject.LostKeyboardFocus -= AssociatedObject_LostKeyboardFocus;
     }
 
-    private void AssociatedObject_LostKeyboardFocus(object? sender, RoutedEventArgs routedEventArgs)
+    private void AssociatedObject_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
     {
         ShortcutController.UnblockShortcutExecution("GlobalShortcutFocusBehavior");
     }
 
-    private void AssociatedObject_GotKeyboardFocus(object? sender, GotFocusEventArgs gotFocusEventArgs)
+    private void AssociatedObject_GotKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
     {
         ShortcutController.BlockShortcutExecution("GlobalShortcutFocusBehavior");
     }

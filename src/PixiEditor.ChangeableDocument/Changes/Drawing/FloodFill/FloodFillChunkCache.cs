@@ -1,43 +1,30 @@
-﻿using PixiEditor.ChangeableDocument.Changeables.Graph.Interfaces;
-using PixiEditor.ChangeableDocument.Changeables.Interfaces;
+﻿using PixiEditor.ChangeableDocument.Changeables.Interfaces;
 using PixiEditor.ChangeableDocument.Rendering;
-using Drawie.Backend.Core;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.ImageData;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
 
 namespace PixiEditor.ChangeableDocument.Changes.Drawing.FloodFill;
 
 internal class FloodFillChunkCache : IDisposable
 {
-    public IReadOnlyDictionary<VecI, OneOf<Chunk, EmptyChunk>> AcquiredChunks => acquiredChunks;
     private Paint ReplacingPaint { get; } = new Paint() { BlendMode = BlendMode.Src };
 
-    private readonly string renderOutput;
     private readonly HashSet<Guid>? membersToRender;
-    private readonly IReadOnlyDocument? document;
+    private readonly IReadOnlyFolder? structureRoot;
     private readonly IReadOnlyChunkyImage? image;
-    private readonly int frame;
 
     private readonly Dictionary<VecI, OneOf<Chunk, EmptyChunk>> acquiredChunks = new();
-    
-    private ColorSpace processingColorSpace;
 
     public FloodFillChunkCache(IReadOnlyChunkyImage image)
     {
         this.image = image;
-        this.processingColorSpace = image.ProcessingColorSpace;
     }
 
-    public FloodFillChunkCache(HashSet<Guid> membersToRender, IReadOnlyDocument document, string renderOutput, int frame)
+    public FloodFillChunkCache(HashSet<Guid> membersToRender, IReadOnlyFolder structureRoot)
     {
         this.membersToRender = membersToRender;
-        this.document = document;
-        this.frame = frame;
-        processingColorSpace = document.ProcessingColorSpace;
-        this.renderOutput = renderOutput;
+        this.structureRoot = structureRoot;
     }
 
     public bool ChunkExistsInStorage(VecI pos)
@@ -50,32 +37,15 @@ internal class FloodFillChunkCache : IDisposable
     public OneOf<Chunk, EmptyChunk> GetChunk(VecI pos)
     {
         // the chunk was already acquired before, return cached
-        if (acquiredChunks.TryGetValue(pos, out var foundChunk))
-            return foundChunk;
+        if (acquiredChunks.ContainsKey(pos))
+            return acquiredChunks[pos];
 
         // need to get the chunk by merging multiple members
         if (image is null)
         {
-            if (document is null)
+            if (structureRoot is null || membersToRender is null)
                 throw new InvalidOperationException();
-            Chunk chunk = Chunk.Create(processingColorSpace);
-            chunk.Surface.DrawingSurface.Canvas.Save();
-            
-            VecI chunkPos = pos * ChunkyImage.FullChunkSize;
-            
-            chunk.Surface.DrawingSurface.Canvas.Translate(-chunkPos.X, -chunkPos.Y);
-
-            if (membersToRender == null)
-            {
-                document.Renderer.RenderDocument(chunk.Surface.DrawingSurface, frame, chunk.Surface.Size, renderOutput);
-            }
-            else
-            {
-                document.Renderer.RenderLayers(chunk.Surface.DrawingSurface, membersToRender, frame, ChunkResolution.Full, chunk.Surface.Size);
-            }
-
-            chunk.Surface.DrawingSurface.Canvas.Restore();
-            
+            var chunk = ChunkRenderer.MergeChosenMembers(pos, ChunkResolution.Full, structureRoot, membersToRender);
             acquiredChunks[pos] = chunk;
             return chunk;
         }
@@ -83,9 +53,9 @@ internal class FloodFillChunkCache : IDisposable
         // there is only a single image, just get the chunk from it
         if (!image.LatestOrCommittedChunkExists(pos))
             return new EmptyChunk();
-        Chunk chunkOnImage = Chunk.Create(processingColorSpace, ChunkResolution.Full);
+        Chunk chunkOnImage = Chunk.Create(ChunkResolution.Full);
 
-        if (!image.DrawMostUpToDateChunkOn(pos, ChunkResolution.Full, chunkOnImage.Surface.DrawingSurface.Canvas, VecI.Zero, ReplacingPaint))
+        if (!image.DrawMostUpToDateChunkOn(pos, ChunkResolution.Full, chunkOnImage.Surface.DrawingSurface, VecI.Zero, ReplacingPaint))
         {
             chunkOnImage.Dispose();
             acquiredChunks[pos] = new EmptyChunk();

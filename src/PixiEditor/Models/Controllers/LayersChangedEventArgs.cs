@@ -1,4 +1,4 @@
-﻿using PixiEditor.Models.Layers;
+﻿using PixiEditor.Models.Enums;
 
 namespace PixiEditor.Models.Controllers;
 

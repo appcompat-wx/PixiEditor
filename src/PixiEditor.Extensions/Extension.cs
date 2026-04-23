@@ -9,11 +9,9 @@ namespace PixiEditor.Extensions;
 /// </summary>
 public abstract class Extension
 {
-    public int ApiVersion { get; private set; }
     public ExtensionServices Api { get; private set; }
     public ExtensionMetadata Metadata { get; private set; }
     public Assembly Assembly => GetType().Assembly;
-    public virtual string Location => Assembly.Location;
 
     public void ProvideMetadata(ExtensionMetadata metadata)
     {
@@ -27,7 +25,6 @@ public abstract class Extension
 
     public void Load()
     {
-        ApiVersion = GetApiVersion();
         OnLoaded();
     }
 
@@ -36,23 +33,6 @@ public abstract class Extension
         Api = api;
         OnInitialized();
     }
-
-    public void UserReady()
-    {
-        OnUserReady();
-    }
-
-    public void MainWindowLoaded()
-    {
-        OnMainWindowLoaded();
-    }
-
-    public virtual void Unload()
-    {
-        
-    }
-
-    protected abstract int GetApiVersion();
 
     /// <summary>
     ///     Called right after the extension is loaded. Not all extensions are initialized at this point. PixiEditor API at this point is not available.
@@ -67,23 +47,5 @@ public abstract class Extension
     /// </summary>
     protected virtual void OnInitialized()
     {
-    }
-
-    /// <summary>
-    ///     Called after OnInitialized. It is called when startup screen should be shown to the user.
-    /// If the user didn't complete onboarding, it will be called after the user completes it.
-    /// </summary>
-    protected virtual void OnUserReady()
-    {
-
-    }
-
-    /// <summary>
-    /// This method is called when the main window is loaded.
-    /// You can use this method to perform actions that require the main window to be fully loaded.
-    /// </summary>
-    protected virtual void OnMainWindowLoaded()
-    {
-
     }
 }

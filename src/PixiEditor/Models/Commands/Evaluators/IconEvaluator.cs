@@ -1,35 +1,89 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PixiEditor.Models.Commands.Commands;
-using PixiEditor.Models.Commands.Search;
-using PixiEditor.UI.Common.Fonts;
 
 namespace PixiEditor.Models.Commands.Evaluators;
 
-internal class IconEvaluator : Evaluator<IImage>
+internal class IconEvaluator : Evaluator<ImageSource>
 {
-    public static IconEvaluator Default { get; } = new FontIconEvaluator();
+    public static IconEvaluator Default { get; } = new CommandNameEvaluator();
 
-    public override IImage? CallEvaluate(Command command, object parameter)
+    public override ImageSource CallEvaluate(Command command, object parameter) =>
+        base.CallEvaluate(command, parameter ?? command);
+
+    public static string GetDefaultPath(Command command)
     {
-        return base.CallEvaluate(command, parameter is CommandSearchResult or Command ? parameter : command);
+        string path;
+
+        if (command.IconPath != null)
+        {
+            if (command.IconPath.StartsWith('@'))
+            {
+                path = command.IconPath[1..];
+            }
+            else if (command.IconPath.StartsWith('$'))
+            {
+                path = $"Images/Commands/{command.IconPath[1..].Replace('.', '/')}.png";
+            }
+            else
+            {
+                path = $"Images/{command.IconPath}";
+            }
+        }
+        else
+        {
+            path = $"Images/Commands/{command.InternalName.Replace('.', '/')}.png";
+        }
+
+        path = path.ToLower();
+
+        if (path.StartsWith("/"))
+        {
+            path = path[1..];
+        }
+
+        return path;
     }
 
     [DebuggerDisplay("IconEvaluator.Default")]
-    private class FontIconEvaluator : IconEvaluator
+    private class CommandNameEvaluator : IconEvaluator
     {
+        public static string[] resources = GetResourceNames();
 
-        public override IImage? CallEvaluate(Command command, object parameter)
+        public static Dictionary<string, BitmapImage> images = new();
+
+        public override ImageSource CallEvaluate(Command command, object parameter)
         {
-            string symbolCode = command.Icon;
+            string path = GetDefaultPath(command);
 
-            return PixiPerfectIconExtensions.ToIcon(symbolCode);
+            if (resources.Contains(path))
+            {
+                var image = images.GetValueOrDefault(path);
+
+                if (image == null)
+                {
+                    image = new BitmapImage(new($"pack://application:,,,/{path}"));
+                    images.Add(path, image);
+                }
+
+                return image;
+            }
+
+            return null;
+        }
+
+        private static string[] GetResourceNames()
+        {
+            var assembly = Assembly.GetExecutingAssembly();
+            string resName = assembly.GetName().Name + ".g.resources";
+            using var stream = assembly.GetManifestResourceStream(resName);
+            using var reader = new System.Resources.ResourceReader(stream);
+
+            return reader.Cast<DictionaryEntry>().Select(entry =>
+                (string)entry.Key).ToArray();
         }
     }
 }

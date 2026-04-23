@@ -2,25 +2,25 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json.Serialization;
-using PixiEditor.Helpers.Converters.JsonConverters;
-using PixiEditor.UI.Common.Localization;
+using Newtonsoft.Json;
+using PixiEditor.Extensions.Helpers;
+using PixiEditor.Helpers.Converters;
 
 namespace PixiEditor.Models.Services.NewsFeed;
 
-[JsonConverter(typeof(DefaultUnknownEnumConverter<NewsType>))]
+[JsonConverter(typeof(DefaultUnknownEnumConverter), (int)Misc)]
 internal enum NewsType
 {
-    [Description(PixiPerfectIcons.Download)]
+    [Description("NewVersion.png")]
     NewVersion,
-    [Description(PixiPerfectIcons.Youtube)]
+    [Description("YouTube.png")]
     YtVideo,
-    [Description(PixiPerfectIcons.Write)]
+    [Description("Article.png")]
     BlogPost,
-    [Description(PixiPerfectIcons.Message)]
+    [Description("OfficialAnnouncement.png")]
     OfficialAnnouncement,
-    [Description(PixiPerfectIcons.Info)]
-    Misc = -1
+    [Description("Misc.png")]
+    Misc
 }
 
 internal record News
@@ -32,7 +32,7 @@ internal record News
     public string CoverImageUrl { get; init; } = string.Empty;
 
     [JsonIgnore]
-    public string ResolvedIcon => NewsType.GetDescription();
+    public string ResolvedIconUrl => $"/Images/News/{NewsType.GetDescription()}";
 
     [JsonIgnore]
     public bool IsNew { get; set; } = false;

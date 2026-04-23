@@ -1,32 +1,19 @@
 ﻿using PixiEditor.ChangeableDocument;
-using PixiEditor.ChangeableDocument.Changeables.Interfaces;
-using PixiEditor.Models.Handlers;
-using PixiEditor.ViewModels.Document;
+using PixiEditor.ViewModels.SubViewModels.Document;
 
 namespace PixiEditor.Models.DocumentModels;
 #nullable enable
 internal class DocumentInternalParts
 {
-    public DocumentInternalParts(IDocument doc, IServiceProvider services)
+    public DocumentInternalParts(DocumentViewModel doc)
     {
         Tracker = new DocumentChangeTracker();
         StructureHelper = new DocumentStructureHelper(doc, this);
         Updater = new DocumentUpdater(doc, this);
         ActionAccumulator = new ActionAccumulator(doc, this);
         State = new DocumentState();
-        ChangeController = new ChangeExecutionController(doc, this, services);
+        ChangeController = new ChangeExecutionController(doc, this);
     }
-
-    public DocumentInternalParts(IDocument doc, IServiceProvider currentServices, IReadOnlyDocument readOnlyDocument)
-    {
-        Tracker = new DocumentChangeTracker(readOnlyDocument);
-        StructureHelper = new DocumentStructureHelper(doc, this);
-        Updater = new DocumentUpdater(doc, this);
-        ActionAccumulator = new ActionAccumulator(doc, this);
-        State = new DocumentState();
-        ChangeController = new ChangeExecutionController(doc, this, currentServices);
-    }
-
     public ActionAccumulator ActionAccumulator { get; }
     public DocumentChangeTracker Tracker { get; }
     public DocumentStructureHelper StructureHelper { get; }

@@ -1,5 +1,5 @@
-﻿using System.Collections.Generic;
-using Avalonia.Markup.Xaml;
+﻿using System.Windows.Markup;
+using PixiEditor.ViewModels.SubViewModels;
 
 namespace PixiEditor.ViewModels;
 internal class MainVM : MarkupExtension

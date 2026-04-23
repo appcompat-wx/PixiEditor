@@ -1,19 +1,19 @@
-﻿using Avalonia.Input;
-using PixiEditor.Models.Input;
+﻿using System.Windows.Input;
+using PixiEditor.Models.DataHolders;
 
-namespace PixiEditor.Models.Commands.Templates.Providers.Parsers;
+namespace PixiEditor.Models.Commands.Templates.Parsers;
 
 [Serializable]
 public class KeyDefinition
 {
-    public string[] Commands { get; set; }
+    public string Command { get; set; }
     public HumanReadableKeyCombination DefaultShortcut { get; set; }
     public string[] Parameters { get; set; }
     
     public KeyDefinition() { }
-    public KeyDefinition(string[] commands, HumanReadableKeyCombination defaultShortcut, params string[] parameters)
+    public KeyDefinition(string command, HumanReadableKeyCombination defaultShortcut, params string[] parameters)
     {
-        Commands = commands;
+        Command = command;
         DefaultShortcut = defaultShortcut;
         Parameters = parameters;
     }
@@ -24,7 +24,7 @@ public record HumanReadableKeyCombination(string key, string[] modifiers = null)
     public KeyCombination ToKeyCombination()
     {
         Key parsedKey = Key.None;
-        KeyModifiers parsedModifiers = KeyModifiers.None;
+        ModifierKeys parsedModifiers = ModifierKeys.None;
 
         if (KeyParser.TryParseSpecial(key, out parsedKey) || Enum.TryParse(key, true, out parsedKey))
         {
@@ -38,33 +38,30 @@ public record HumanReadableKeyCombination(string key, string[] modifiers = null)
         return new KeyCombination(parsedKey, parsedModifiers);
     }
 
-    private KeyModifiers ParseModifiers(string[] strings)
+    private ModifierKeys ParseModifiers(string[] strings)
     {
         if(strings == null || strings.Length == 0)
         {
-            return KeyModifiers.None;
+            return ModifierKeys.None;
         }
         
-        KeyModifiers modifiers = KeyModifiers.None;
+        ModifierKeys modifiers = ModifierKeys.None;
 
         for (int i = 0; i < strings.Length; i++)
         {
             switch (strings[i].ToLower())
             {
                 case "ctrl": 
-                    modifiers |= KeyModifiers.Control;
+                    modifiers |= ModifierKeys.Control;
                     break;
                 case "alt":
-                    modifiers |= KeyModifiers.Alt;
+                    modifiers |= ModifierKeys.Alt;
                     break;
                 case "shift":
-                    modifiers |= KeyModifiers.Shift;
+                    modifiers |= ModifierKeys.Shift;
                     break;
                 case "win":
-                    modifiers |= KeyModifiers.Meta;
-                    break;
-                case "cmd":
-                    modifiers |= KeyModifiers.Meta;
+                    modifiers |= ModifierKeys.Windows;
                     break;
             }
         }

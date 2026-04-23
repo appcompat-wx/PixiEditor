@@ -1,20 +1,20 @@
-﻿using Avalonia;
-using Avalonia.Controls;
+﻿using System.Windows;
 
 namespace PixiEditor.Helpers.UI;
 
 internal static class TreeViewItemHelper
 {
-    public static GridLength GetIndent(AvaloniaObject obj)
+    public static GridLength GetIndent(DependencyObject obj)
     {
-        return obj.GetValue(IndentProperty);
+        return (GridLength)obj.GetValue(IndentProperty);
     }
 
-    public static void SetIndent(AvaloniaObject obj, GridLength value)
+    public static void SetIndent(DependencyObject obj, GridLength value)
     {
         obj.SetValue(IndentProperty, value);
     }
 
-    public static readonly AttachedProperty<GridLength> IndentProperty =
-        AvaloniaProperty.RegisterAttached<AvaloniaObject, GridLength>("Indent", typeof(TreeViewItemHelper), new GridLength(0));
+
+    public static readonly DependencyProperty IndentProperty =
+        DependencyProperty.RegisterAttached("Indent", typeof(GridLength), typeof(TreeViewItemHelper), new PropertyMetadata(new GridLength(0)));
 }

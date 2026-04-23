@@ -1,6 +1,5 @@
 ﻿using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace ChunkyImageLib.Operations;
 
@@ -9,7 +8,6 @@ internal class ClearRegionOperation : IMirroredDrawOperation
     private RectI rect;
 
     public bool IgnoreEmptyChunks => true;
-    public bool NeedsDrawInSrgb => false;
 
     public ClearRegionOperation(RectI rect)
     {

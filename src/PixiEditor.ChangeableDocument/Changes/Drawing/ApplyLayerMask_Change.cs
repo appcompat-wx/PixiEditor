@@ -1,63 +1,48 @@
-﻿using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes;
-using PixiEditor.ChangeableDocument.ChangeInfos.Properties;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Numerics;
+﻿using PixiEditor.ChangeableDocument.ChangeInfos.Properties;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace PixiEditor.ChangeableDocument.Changes.Drawing;
-
 internal class ApplyLayerMask_Change : Change
 {
     private readonly Guid layerGuid;
     private CommittedChunkStorage? savedMask;
     private CommittedChunkStorage? savedLayer;
-    private int frame;
 
     [GenerateMakeChangeAction]
-    public ApplyLayerMask_Change(Guid layerGuid, int frame)
+    public ApplyLayerMask_Change(Guid layerGuid)
     {
         this.layerGuid = layerGuid;
-        this.frame = frame;
     }
 
     public override bool InitializeAndValidate(Document target)
     {
-        //TODO: Check if support for different Layer types is needed here.
-        if (!target.TryFindMember<ImageLayerNode>(layerGuid, out var layer) || layer.EmbeddedMask is null)
+        if (!target.TryFindMember<Layer>(layerGuid, out var layer) || layer.Mask is null)
             return false;
 
-        var layerImage = layer.GetLayerImageAtFrame(frame);
-        if (layerImage is null)
-            return false;
-
-        savedLayer = new CommittedChunkStorage(layerImage, layerImage.FindCommittedChunks());
-        savedMask = new CommittedChunkStorage(layer.EmbeddedMask, layer.EmbeddedMask.FindCommittedChunks());
+        savedLayer = new CommittedChunkStorage(layer.LayerImage, layer.LayerImage.FindCommittedChunks());
+        savedMask = new CommittedChunkStorage(layer.Mask, layer.Mask.FindCommittedChunks());
         return true;
     }
 
-    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply,
-        out bool ignoreInUndo)
+    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply, out bool ignoreInUndo)
     {
-        var layer = target.FindMemberOrThrow<ImageLayerNode>(layerGuid);
-        if (layer.EmbeddedMask is null)
+        var layer = target.FindMemberOrThrow<Layer>(layerGuid);
+        if (layer.Mask is null)
             throw new InvalidOperationException("Cannot apply layer mask, no mask");
 
-        var layerImage = layer.GetLayerImageAtFrame(frame);
-        if (layerImage is null)
-            throw new InvalidOperationException("Cannot apply layer mask, no layer image at frame");
-
         ChunkyImage newLayerImage = new ChunkyImage(target.Size);
-        newLayerImage.AddRasterClip(layer.EmbeddedMask);
-        newLayerImage.EnqueueDrawCommitedChunkyImage(VecI.Zero, layerImage);
+        newLayerImage.AddRasterClip(layer.Mask);
+        newLayerImage.EnqueueDrawChunkyImage(VecI.Zero, layer.LayerImage);
         newLayerImage.CommitChanges();
 
-        var affectedChunks = layerImage.FindAllChunks();
+        var affectedChunks = layer.LayerImage.FindAllChunks();
         // use a temp value to ensure that LayerImage always stays in a valid state
-        var toDispose = layerImage;
-        layer.SetLayerImageAtFrame(frame, newLayerImage);
+        var toDispose = layer.LayerImage;
+        layer.LayerImage = newLayerImage;
         toDispose.Dispose();
 
-        var toDisposeMask = layer.EmbeddedMask;
-        layer.EmbeddedMask = null;
+        var toDisposeMask = layer.Mask;
+        layer.Mask = null;
         toDisposeMask.Dispose();
 
         ignoreInUndo = false;
@@ -70,8 +55,8 @@ internal class ApplyLayerMask_Change : Change
 
     public override OneOf<None, IChangeInfo, List<IChangeInfo>> Revert(Document target)
     {
-        var layer = target.FindMemberOrThrow<ImageLayerNode>(layerGuid);
-        if (layer.EmbeddedMask is not null)
+        var layer = target.FindMemberOrThrow<Layer>(layerGuid);
+        if (layer.Mask is not null)
             throw new InvalidOperationException("Cannot restore layer mask, it already has one");
         if (savedLayer is null || savedMask is null)
             throw new InvalidOperationException("Cannot restore layer mask, no saved data");
@@ -80,13 +65,11 @@ internal class ApplyLayerMask_Change : Change
         savedMask.ApplyChunksToImage(newMask);
         var affectedChunksMask = newMask.FindAffectedArea();
         newMask.CommitChanges();
-        layer.EmbeddedMask = newMask;
+        layer.Mask = newMask;
 
-        var layerImage = layer.GetLayerImageAtFrame(frame);
-
-        savedLayer.ApplyChunksToImage(layerImage);
-        var affectedChunksLayer = layerImage.FindAffectedArea();
-        layerImage.CommitChanges();
+        savedLayer.ApplyChunksToImage(layer.LayerImage);
+        var affectedChunksLayer = layer.LayerImage.FindAffectedArea();
+        layer.LayerImage.CommitChanges();
 
         return new List<IChangeInfo>
         {

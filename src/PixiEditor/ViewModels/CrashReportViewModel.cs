@@ -1,21 +1,19 @@
 ﻿using System.Diagnostics;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
-using CommunityToolkit.Mvvm.Input;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Windows;
+using System.Windows.Threading;
+using PixiEditor.Extensions.Common.Localization;
 using PixiEditor.Helpers;
-using PixiEditor.Initialization;
-using PixiEditor.Models.Controllers;
+using PixiEditor.Models.DataHolders;
 using PixiEditor.Models.Dialogs;
-using PixiEditor.Models.ExceptionHandling;
-using PixiEditor.Platform;
-using PixiEditor.UI.Common.Localization;
 using PixiEditor.Views;
 using PixiEditor.Views.Dialogs;
 
 namespace PixiEditor.ViewModels;
 
-internal partial class CrashReportViewModel : Window
+internal class CrashReportViewModel : ViewModelBase
 {
     private bool hasRecoveredDocuments = true;
 
@@ -25,9 +23,13 @@ internal partial class CrashReportViewModel : Window
 
     public int DocumentCount { get; }
 
-    public bool IsDebugBuild { get; set; }
-
     public RelayCommand OpenSendCrashReportCommand { get; }
+
+    public RelayCommand RecoverDocumentsCommand { get; }
+
+    public RelayCommand AttachDebuggerCommand { get; }
+
+    public bool IsDebugBuild { get; set; }
 
     public CrashReportViewModel(CrashReport report)
     {
@@ -36,89 +38,53 @@ internal partial class CrashReportViewModel : Window
         CrashReport = report;
         ReportText = report.ReportText;
         DocumentCount = report.GetDocumentCount();
-        OpenSendCrashReportCommand = new RelayCommand(() => new SendCrashReportDialog(CrashReport).Show());
+        OpenSendCrashReportCommand = new((_) => new SendCrashReportWindow(CrashReport).Show());
+        RecoverDocumentsCommand = new(RecoverDocuments, (_) => hasRecoveredDocuments);
+        AttachDebuggerCommand = new(AttachDebugger);
 
-        _ = CrashHelper.SendReportToAnalyticsApiAsync(report);
+        if (!IsDebugBuild)
+            _ = CrashHelper.SendReportTextToWebhookAsync(report);
     }
 
-    [RelayCommand(CanExecute = nameof(CanRecoverDocuments))]
-    public async Task RecoverDocuments()
+    public void RecoverDocuments(object args)
     {
-        if (!hasRecoveredDocuments)
-        {
-            return;
-        }
-
         MainWindow window = MainWindow.CreateWithRecoveredDocuments(CrashReport, out var showMissingFilesDialog);
 
-        window.Loaded += (sender, args) =>
-        {
-            if (showMissingFilesDialog)
-            {
-                var dialog = new OptionsDialog<LocalizedString>(
-                    "CRASH_NOT_ALL_DOCUMENTS_RECOVERED_TITLE",
-                    new LocalizedString("CRASH_NOT_ALL_DOCUMENTS_RECOVERED"),
-                    MainWindow.Current!)
-                {
-                    {
-                        "SEND", _ =>
-                        {
-                            var sendReportDialog = new SendCrashReportDialog(CrashReport);
-                            sendReportDialog.ShowDialog(window);
-                        }
-                    },
-                    "CLOSE"
-                };
-
-                _ = dialog.ShowDialog(true);
-            }
-        };
-
+        Application.Current.MainWindow = window;
+        window.Show();
         hasRecoveredDocuments = false;
-        Application.Current.Run(window);
-    }
 
-    [RelayCommand]
-    public void RunInSafeMode()
-    {
-        (Application.Current.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
-        Process.Start(
-            new ProcessStartInfo
-            {
-                FileName = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty,
-                Arguments = "--safeMode",
-                UseShellExecute = true
-            });
-    }
-
-    public bool CanRecoverDocuments()
-    {
-        return hasRecoveredDocuments;
-    }
-
-    public static void ShowMissingFilesDialog(CrashReport crashReport)
-    {
-        var dialog = new OptionsDialog<LocalizedString>(
-            "CRASH_NOT_ALL_DOCUMENTS_RECOVERED_TITLE",
-            new LocalizedString("CRASH_NOT_ALL_DOCUMENTS_RECOVERED"), MainWindow.Current)
+        if (showMissingFilesDialog)
         {
+            var dialog = new OptionsDialog<LocalizedString>(
+                "CRASH_NOT_ALL_DOCUMENTS_RECOVERED_TITLE",
+                new LocalizedString("CRASH_NOT_ALL_DOCUMENTS_RECOVERED"))
             {
-                "SEND", _ =>
                 {
-                    var sendReportDialog = new SendCrashReportDialog(crashReport);
-                    sendReportDialog.ShowDialog(MainWindow.Current);
-                }
-            },
-            "CLOSE"
-        };
+                    "SEND", _ =>
+                    {
+                        var sendReportDialog = new SendCrashReportWindow(CrashReport);
+                        sendReportDialog.ShowDialog();
+                    }
+                },
+                "CLOSE"
+            };
 
-        dialog.ShowDialog(true);
+            dialog.ShowDialog(true);
+        }
     }
-
 
     [Conditional("DEBUG")]
     private void SetIsDebug()
     {
         IsDebugBuild = true;
+    }
+
+    private void AttachDebugger(object args)
+    {
+        if (!Debugger.Launch())
+        {
+            MessageBox.Show("Starting debugger failed", "Starting debugger failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 }

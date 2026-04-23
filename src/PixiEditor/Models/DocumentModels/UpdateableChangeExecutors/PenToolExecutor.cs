@@ -1,96 +1,81 @@
-﻿using Avalonia.Input;
-using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core;
+﻿using ChunkyImageLib.DataHolders;
 using PixiEditor.ChangeableDocument.Actions;
-using PixiEditor.ChangeableDocument.Actions.Generated;
-using Drawie.Backend.Core.ColorsImpl;
-using Drawie.Backend.Core.Surfaces;
-using PixiEditor.Extensions.CommonApi.Palettes;
-using PixiEditor.Models.Handlers;
-using PixiEditor.Models.Handlers.Toolbars;
-using PixiEditor.Models.Handlers.Tools;
-using PixiEditor.Models.Tools;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Changeables.Brushes;
-using PixiEditor.ChangeableDocument.Changeables.Graph;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes.Brushes;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes.Shapes.Data;
-using PixiEditor.ChangeableDocument.Rendering;
-using PixiEditor.Models.BrushEngine;
-using PixiEditor.Models.Controllers.InputDevice;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.Extensions.Palettes;
+using PixiEditor.Models.Enums;
+using PixiEditor.ViewModels.SubViewModels.Document;
+using PixiEditor.ViewModels.SubViewModels.Tools.Tools;
+using PixiEditor.ViewModels.SubViewModels.Tools.ToolSettings.Toolbars;
 
 namespace PixiEditor.Models.DocumentModels.UpdateableChangeExecutors;
 #nullable enable
-internal class PenToolExecutor : BrushBasedExecutor<IPenToolHandler>
+internal class PenToolExecutor : UpdateableChangeExecutor
 {
+    private Guid guidValue;
+    private Color color;
+    private int toolSize;
+    private bool drawOnMask;
     private bool pixelPerfect;
 
     public override ExecutionState Start()
     {
-        if (base.Start() == ExecutionState.Error)
+        ViewModelMain? vm = ViewModelMain.Current;
+        StructureMemberViewModel? member = document!.SelectedStructureMember;
+        PenToolViewModel? penTool = vm?.ToolsSubViewModel.GetTool<PenToolViewModel>();
+        if (vm is null || penTool is null || member is null || penTool?.Toolbar is not BasicToolbar toolbar)
+            return ExecutionState.Error;
+        drawOnMask = member is not LayerViewModel layer || layer.ShouldDrawOnMask;
+        if (drawOnMask && !member.HasMaskBindable)
+            return ExecutionState.Error;
+        if (!drawOnMask && member is not LayerViewModel)
             return ExecutionState.Error;
 
-        var penTool = GetHandler<IPenToolHandler>();
+        guidValue = member.GuidValue;
+        color = vm.ColorsSubViewModel.PrimaryColor;
+        toolSize = toolbar.ToolSize;
         pixelPerfect = penTool.PixelPerfectEnabled;
 
-        if (color.A > 0)
+        vm.ColorsSubViewModel.AddSwatch(new PaletteColor(color.R, color.G, color.B));
+        IAction? action = pixelPerfect switch
         {
-            colorsHandler.AddSwatch(new PaletteColor(color.R, color.G, color.B));
-        }
+            false => new LineBasedPen_Action(guidValue, color, controller!.LastPixelPosition, toolSize, false, drawOnMask),
+            true => new PixelPerfectPen_Action(guidValue, controller!.LastPixelPosition, color, drawOnMask)
+        };
+        internals!.ActionAccumulator.AddActions(action);
 
         return ExecutionState.Success;
     }
 
-    protected override void EnqueueDrawActions(bool createLine)
+    public override void OnPixelPositionChange(VecI pos)
     {
-        var point = GetStabilizedPoint();
-        if (createLine)
-        {
-            IAction? actionStart = new LineBasedPen_Action(layerId, handler.LastAppliedPoint, (float)ToolSize,
-                antiAliasing, BrushData, drawOnMask,
-                document!.AnimationHandler.ActiveFrameBindable, controller.LastPointerInfo, controller.LastKeyboardInfo,
-                controller.EditorData);
-
-            internals!.ActionAccumulator.AddActions(actionStart);
-        }
-
-        if (handler != null)
-        {
-            handler.LastAppliedPoint = point;
-        }
-
         IAction? action = pixelPerfect switch
         {
-            false => new LineBasedPen_Action(layerId, point, (float)ToolSize,
-                antiAliasing, BrushData, drawOnMask,
-                document!.AnimationHandler.ActiveFrameBindable, controller.LastPointerInfo, controller.LastKeyboardInfo,
-                controller.EditorData),
-            true => new PixelPerfectPen_Action(layerId, controller!.LastPixelPosition, color, drawOnMask,
-                document!.AnimationHandler.ActiveFrameBindable)
+            false => new LineBasedPen_Action(guidValue, color, pos, toolSize, false, drawOnMask),
+            true => new PixelPerfectPen_Action(guidValue, pos, color, drawOnMask)
         };
-
         internals!.ActionAccumulator.AddActions(action);
     }
 
-    public override void OnSettingsChanged(string name, object value)
+    public override void OnLeftMouseButtonUp()
     {
-        base.OnSettingsChanged(name, value);
-        if (name == nameof(IPenToolHandler.PixelPerfectEnabled) && value is bool bp)
-        {
-            EnqueueEndDraw();
-            pixelPerfect = bp;
-        }
-    }
-
-    protected override void EnqueueEndDraw()
-    {
-        firstApply = true;
         IAction? action = pixelPerfect switch
         {
             false => new EndLineBasedPen_Action(),
             true => new EndPixelPerfectPen_Action()
         };
 
+        internals!.ActionAccumulator.AddFinishedActions(action);
+        onEnded?.Invoke(this);
+    }
+
+    public override void ForceStop()
+    {
+        IAction? action = pixelPerfect switch
+        {
+            false => new EndLineBasedPen_Action(),
+            true => new EndPixelPerfectPen_Action()
+        };
         internals!.ActionAccumulator.AddFinishedActions(action);
     }
 }

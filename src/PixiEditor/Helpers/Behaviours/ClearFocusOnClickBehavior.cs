@@ -1,32 +1,31 @@
-﻿using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Xaml.Interactivity;
+﻿using System.Windows;
+using Microsoft.Xaml.Behaviors;
 using PixiEditor.Models.Controllers;
 
 namespace PixiEditor.Helpers.Behaviours;
 
-internal class ClearFocusOnClickBehavior : Behavior<Control>
+internal class ClearFocusOnClickBehavior : Behavior<FrameworkElement>
 {
     protected override void OnAttached()
     {
         base.OnAttached();
-        AssociatedObject.AddHandler(InputElement.PointerPressedEvent, AssociatedObject_MouseDown);
-        AssociatedObject.AddHandler(InputElement.LostFocusEvent, AssociatedObject_LostFocus);
+        AssociatedObject.MouseDown += AssociatedObject_MouseDown;
+        AssociatedObject.LostKeyboardFocus += AssociatedObject_LostKeyboardFocus;
     }
 
-    private void AssociatedObject_LostFocus(object? sender, RoutedEventArgs? e)
+    private void AssociatedObject_LostKeyboardFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
     {
+
     }
 
     protected override void OnDetaching()
     {
-        AssociatedObject.RemoveHandler(InputElement.PointerPressedEvent, AssociatedObject_MouseDown);
+        AssociatedObject.MouseDown -= AssociatedObject_MouseDown;
     }
 
-    private void AssociatedObject_MouseDown(object? sender, PointerPressedEventArgs? e)
+    private void AssociatedObject_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        AssociatedObject?.Focus();
+        AssociatedObject.Focus();
         ShortcutController.UnblockShortcutExecutionAll();
     }
 }

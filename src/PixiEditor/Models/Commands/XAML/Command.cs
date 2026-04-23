@@ -1,9 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using System.ComponentModel;
+using System.Windows;
 using System.Windows.Input;
-using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
+using System.Windows.Markup;
 using PixiEditor.Helpers;
-using PixiEditor.Models.Commands.CommandContext;
 
 namespace PixiEditor.Models.Commands.XAML;
 
@@ -16,8 +15,6 @@ internal class Command : MarkupExtension
     public bool UseProvided { get; set; }
 
     public bool GetPixiCommand { get; set; }
-    
-    public string SourceInfoTag { get; set; }
 
     public Command() { }
 
@@ -25,7 +22,7 @@ internal class Command : MarkupExtension
 
     public override object ProvideValue(IServiceProvider serviceProvider)
     {
-        if (Design.IsDesignMode)
+        if ((bool)(DesignerProperties.IsInDesignModeProperty.GetMetadata(typeof(DependencyObject)).DefaultValue))
         {
             var attribute = DesignCommandHelpers.GetCommandAttribute(Name);
             return GetICommand(
@@ -36,79 +33,48 @@ internal class Command : MarkupExtension
                     Description = attribute.Description,
                     DefaultShortcut = attribute.GetShortcut(),
                     Shortcut = attribute.GetShortcut()
-                }, null, false);
+                }, false);
         }
 
         if (commandController is null)
         {
-            commandController = CommandController.Current;
+            commandController = ViewModelMain.Current.CommandController;
         }
 
-        bool contains = commandController.Commands.ContainsKey(Name);
-
-        if (!contains)
-        {
-            return null;
-        }
-
-        Commands.Command command = commandController.Commands[Name];
-        return GetPixiCommand ? command : GetICommand(command, new CommandBindingSourceInfo(SourceInfoTag), UseProvided);
+        var command = commandController.Commands[Name];
+        return GetPixiCommand ? command : GetICommand(command, UseProvided);
     }
 
-    public static ICommand GetICommand(Commands.Command command, ICommandExecutionSourceInfo? source, bool useProvidedParameter) => new ProvidedICommand()
+    public static ICommand GetICommand(Commands.Command command, bool useProvidedParameter) => new ProvidedICommand()
     {
         Command = command,
         UseProvidedParameter = useProvidedParameter,
-        Source = source
     };
 
     class ProvidedICommand : ICommand
     {
-        public event EventHandler? CanExecuteChanged
+        public event EventHandler CanExecuteChanged
         {
-            add
-            {
-                if (CanExecuteChangedHandlers.Count == 0)
-                {
-                    CommandController.ListenForCanExecuteChanged(Command);
-                }
-
-                CanExecuteChangedHandlers.Add(value);
-            }
-            remove
-            {
-                CanExecuteChangedHandlers.Remove(value);
-                if (CanExecuteChangedHandlers.Count == 0)
-                {
-                    CommandController.StopListeningForCanExecuteChanged(Command);
-                }
-            }
+            add => CommandManager.RequerySuggested += value;
+            remove => CommandManager.RequerySuggested -= value;
         }
 
-        private List<EventHandler> CanExecuteChangedHandlers { get; } = new();
-
-        private Commands.Command command;
-
-        public Commands.Command Command
-        {
-            get => command;
-            init
-            {
-                command = value;
-                Command.CanExecuteChanged += () => CanExecuteChangedHandlers.ForEach(x => x.Invoke(this, EventArgs.Empty));
-            }
-        }
+        public Commands.Command Command { get; init; }
 
         public bool UseProvidedParameter { get; init; }
 
-        public ICommandExecutionSourceInfo Source { get; init; }
-        
         public bool CanExecute(object parameter) => UseProvidedParameter ? Command.Methods.CanExecute(parameter) : Command.CanExecute();
 
         public void Execute(object parameter)
         {
-            var context = new CommandExecutionContext(parameter, Source);
-            Command.Execute(context, UseProvidedParameter);
+            if (UseProvidedParameter)
+            {
+                Command.Methods.Execute(parameter);
+            }
+            else
+            {
+                Command.Execute();
+            }
         }
     }
 }

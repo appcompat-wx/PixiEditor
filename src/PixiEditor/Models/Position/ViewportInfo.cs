@@ -1,8 +1,5 @@
 ﻿using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Rendering.ContextData;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace PixiEditor.Models.Position;
 
@@ -13,18 +10,8 @@ internal readonly record struct ViewportInfo(
     double Angle,
     VecD Center,
     VecD RealDimensions,
-    ViewportData ViewportData,
-    PointerInfo PointerInfo,
-    KeyboardInfo KeyboardInfo,
-    EditorData EditorData,
-    RectD? VisibleDocumentRegion,
-    string RenderOutput,
-    SamplingOptions Sampling,
     VecD Dimensions,
     ChunkResolution Resolution,
-    Guid Id,
+    Guid GuidValue,
     bool Delayed,
-    bool IsScene,
-    Action InvalidateVisual)
-{
-}
+    Action InvalidateVisual);

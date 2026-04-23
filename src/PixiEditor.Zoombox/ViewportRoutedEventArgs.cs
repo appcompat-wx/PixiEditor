@@ -1,8 +1,6 @@
 ﻿using ChunkyImageLib.DataHolders;
 using System.Windows;
-using Avalonia.Interactivity;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace PixiEditor.Zoombox;
 

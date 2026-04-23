@@ -1,7 +1,6 @@
 ﻿using System.Collections.Immutable;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
 
-namespace PixiEditor.ChangeableDocument.ChangeInfos.Root.ReferenceLayerChangeInfos;
+namespace PixiEditor.ChangeableDocument.ChangeInfos.Structure;
 
-public record class SetReferenceLayer_ChangeInfo(ImmutableArray<byte> ImagePbgra8888Bytes, VecI ImageSize, ShapeCorners Shape) : IChangeInfo;
+public record class SetReferenceLayer_ChangeInfo(ImmutableArray<byte> ImagePbgra32Bytes, VecI ImageSize, ShapeCorners Shape) : IChangeInfo;

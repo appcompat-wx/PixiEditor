@@ -1,145 +1,113 @@
-﻿using System.Diagnostics;
-using System.Reflection;
-using ChunkyImageLib.Operations;
-using Drawie.Backend.Core;
-using Drawie.Backend.Core.ColorsImpl;
-using Drawie.Backend.Core.ColorsImpl.Paintables;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Shaders;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Changeables.Animations;
-using PixiEditor.ChangeableDocument.Changeables.Brushes;
-using PixiEditor.ChangeableDocument.Changeables.Graph;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Interfaces;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes.Brushes;
-using PixiEditor.ChangeableDocument.ChangeInfos.NodeGraph;
-using PixiEditor.ChangeableDocument.Rendering;
-using PixiEditor.ChangeableDocument.Rendering.ContextData;
+﻿using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
 
 namespace PixiEditor.ChangeableDocument.Changes.Drawing;
-
 internal class LineBasedPen_UpdateableChange : UpdateableChange
 {
     private readonly Guid memberGuid;
-    private float strokeWidth;
+    private readonly Color color;
+    private readonly int strokeWidth;
+    private readonly bool replacing;
     private readonly bool drawOnMask;
-    private readonly bool antiAliasing;
-    private BrushData brushData;
-    private BrushEngine engine = new BrushEngine();
+    private readonly Paint srcPaint = new Paint() { BlendMode = BlendMode.Src };
 
     private CommittedChunkStorage? storedChunks;
-    private readonly List<RecordedPoint> points = new();
-
-    private int cachedCount = -1;
-    private int frame;
-    private BrushOutputNode? brushOutputNode;
-    private PointerInfo pointerInfo;
-    private KeyboardInfo keyboardInfo;
-    private EditorData editorData;
+    private readonly List<VecI> points = new();
 
     [GenerateUpdateableChangeActions]
-    public LineBasedPen_UpdateableChange(Guid memberGuid, VecD pos, float strokeWidth,
-        bool antiAliasing,
-        BrushData brushData,
-        bool drawOnMask, int frame, PointerInfo pointerInfo, KeyboardInfo keyboardInfo, EditorData editorData)
+    public LineBasedPen_UpdateableChange(Guid memberGuid, Color color, VecI pos, int strokeWidth, bool replacing, bool drawOnMask)
     {
         this.memberGuid = memberGuid;
+        this.color = color;
         this.strokeWidth = strokeWidth;
-        this.antiAliasing = antiAliasing;
+        this.replacing = replacing;
         this.drawOnMask = drawOnMask;
-        this.brushData = brushData;
-        points.Add(new RecordedPoint(pos, pointerInfo, keyboardInfo, editorData));
-        this.frame = frame;
-        this.pointerInfo = pointerInfo;
-        this.keyboardInfo = keyboardInfo;
-        this.editorData = editorData;
+        points.Add(pos);
     }
 
     [UpdateChangeMethod]
-    public void Update(VecD pos, float strokeWidth, PointerInfo pointerInfo, KeyboardInfo keyboardInfo,
-        EditorData editorData, BrushData brushData)
+    public void Update(VecI pos)
     {
-        points.Add(new RecordedPoint(pos, pointerInfo, keyboardInfo, editorData));
-        this.strokeWidth = strokeWidth;
-        this.pointerInfo = pointerInfo;
-        this.keyboardInfo = keyboardInfo;
-        this.editorData = editorData;
-        this.brushData = brushData;
-        UpdateBrushData();
+        points.Add(pos);
     }
 
     public override bool InitializeAndValidate(Document target)
     {
-        if (!DrawingChangeHelper.IsValidForDrawing(target, memberGuid, drawOnMask, frame))
+        if (!DrawingChangeHelper.IsValidForDrawing(target, memberGuid, drawOnMask))
             return false;
-        if (strokeWidth < 0.1)
+        if (strokeWidth < 1)
             return false;
-        var image = DrawingChangeHelper.GetTargetImageOrThrow(target, memberGuid, drawOnMask, frame);
-
+        var image = DrawingChangeHelper.GetTargetImageOrThrow(target, memberGuid, drawOnMask);
+        if (!replacing)
+            image.SetBlendMode(BlendMode.SrcOver);
         DrawingChangeHelper.ApplyClipsSymmetriesEtc(target, image, memberGuid, drawOnMask);
-
-        brushOutputNode = brushData.BrushGraph?.AllNodes.FirstOrDefault(x => x is BrushOutputNode) as BrushOutputNode;
-        UpdateBrushData();
-
-        return brushOutputNode != null;
-    }
-
-    private void UpdateBrushData()
-    {
-        if (brushOutputNode != null)
-        {
-            brushData = new BrushData(brushData.BrushGraph, brushData.TargetBrushNodeId)
-            {
-                StrokeWidth = strokeWidth, AntiAliasing = antiAliasing
-            };
-        }
+        return true;
     }
 
     public override OneOf<None, IChangeInfo, List<IChangeInfo>> ApplyTemporarily(Document target)
     {
-        var image = DrawingChangeHelper.GetTargetImageOrThrow(target, memberGuid, drawOnMask, frame);
+        var image = DrawingChangeHelper.GetTargetImageOrThrow(target, memberGuid, drawOnMask);
+
+        var (from, to) = points.Count > 1 ? (points[^2], points[^1]) : (points[0], points[0]);
 
         int opCount = image.QueueLength;
 
-        brushData.AntiAliasing = antiAliasing;
-        brushData.StrokeWidth = strokeWidth;
-
-        // TODO: Sampling options?
-        engine.ExecuteBrush(image, brushData, points, frame, target.ProcessingColorSpace, SamplingOptions.Default);
-
+        if (strokeWidth == 1)
+        {
+            image.EnqueueDrawBresenhamLine(from, to, color, BlendMode.Src);
+        }
+        else
+        {
+            var rect = new RectI(to - new VecI(strokeWidth / 2), new VecI(strokeWidth));
+            image.EnqueueDrawEllipse(rect, color, color, 1, srcPaint);
+            image.EnqueueDrawSkiaLine(from, to, StrokeCap.Butt, strokeWidth, color, BlendMode.Src);
+        }
         var affChunks = image.FindAffectedArea(opCount);
 
-        var changeInfo = DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affChunks, drawOnMask);
-
-        return changeInfo;
+        return DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affChunks, drawOnMask);
     }
 
-    private void FastforwardEnqueueDrawLines(ChunkyImage targetImage, KeyFrameTime frameTime)
+    private void FastforwardEnqueueDrawLines(ChunkyImage targetImage)
     {
-        brushData.AntiAliasing = antiAliasing;
-        brushData.StrokeWidth = strokeWidth;
-        engine.ResetState();
-
         if (points.Count == 1)
         {
-            engine.ExecuteBrush(targetImage, brushData, points[0].Position, frameTime, targetImage.ProcessingColorSpace,
-                SamplingOptions.Default, pointerInfo, keyboardInfo, editorData);
-
+            if (strokeWidth == 1)
+            {
+                targetImage.EnqueueDrawBresenhamLine(points[0], points[0], color, BlendMode.Src);
+            }
+            else
+            {
+                var rect = new RectI(points[0] - new VecI(strokeWidth / 2), new VecI(strokeWidth));
+                targetImage.EnqueueDrawEllipse(rect, color, color, 1, srcPaint);
+            }
             return;
         }
 
-        engine.ExecuteBrush(targetImage, brushData, points, frameTime, targetImage.ProcessingColorSpace,
-            SamplingOptions.Default);
+        var firstRect = new RectI(points[0] - new VecI(strokeWidth / 2), new VecI(strokeWidth));
+        targetImage.EnqueueDrawEllipse(firstRect, color, color, 1, srcPaint);
+
+        for (int i = 1; i < points.Count; i++)
+        {
+            if (strokeWidth == 1)
+            {
+                targetImage.EnqueueDrawBresenhamLine(points[i - 1], points[i], color, BlendMode.Src);
+            }
+            else
+            {
+                var rect = new RectI(points[i] - new VecI(strokeWidth / 2), new VecI(strokeWidth));
+                targetImage.EnqueueDrawEllipse(rect, color, color, 1, srcPaint);
+                targetImage.EnqueueDrawSkiaLine(points[i - 1], points[i], StrokeCap.Butt, strokeWidth, color, BlendMode.Src);
+            }
+        }
     }
 
-    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply,
-        out bool ignoreInUndo)
+    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply, out bool ignoreInUndo)
     {
         if (storedChunks is not null)
             throw new InvalidOperationException("Trying to save chunks while there are saved chunks already");
-        var image = DrawingChangeHelper.GetTargetImageOrThrow(target, memberGuid, drawOnMask, frame);
+        var image = DrawingChangeHelper.GetTargetImageOrThrow(target, memberGuid, drawOnMask);
 
         ignoreInUndo = false;
         if (firstApply)
@@ -148,35 +116,31 @@ internal class LineBasedPen_UpdateableChange : UpdateableChange
             storedChunks = new CommittedChunkStorage(image, affArea.Chunks);
             image.CommitChanges();
 
-            var change = DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affArea, drawOnMask).AsT1;
-            return OneOf<None, IChangeInfo, List<IChangeInfo>>.FromT1(change);
+            return DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affArea, drawOnMask);
         }
         else
         {
+            if (!replacing)
+                image.SetBlendMode(BlendMode.SrcOver);
             DrawingChangeHelper.ApplyClipsSymmetriesEtc(target, image, memberGuid, drawOnMask);
 
-            FastforwardEnqueueDrawLines(image, frame);
+            FastforwardEnqueueDrawLines(image);
             var affArea = image.FindAffectedArea();
             storedChunks = new CommittedChunkStorage(image, affArea.Chunks);
             image.CommitChanges();
 
-            IChangeInfo info = DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affArea, drawOnMask).AsT1;
-
-            return OneOf<None, IChangeInfo, List<IChangeInfo>>.FromT1(info);
+            return DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affArea, drawOnMask);
         }
     }
 
     public override OneOf<None, IChangeInfo, List<IChangeInfo>> Revert(Document target)
     {
-        var affected =
-            DrawingChangeHelper.ApplyStoredChunksDisposeAndSetToNull(target, memberGuid, drawOnMask, frame,
-                ref storedChunks);
+        var affected = DrawingChangeHelper.ApplyStoredChunksDisposeAndSetToNull(target, memberGuid, drawOnMask, ref storedChunks);
         return DrawingChangeHelper.CreateAreaChangeInfo(memberGuid, affected, drawOnMask);
     }
 
     public override void Dispose()
     {
         storedChunks?.Dispose();
-        engine?.Dispose();
     }
 }

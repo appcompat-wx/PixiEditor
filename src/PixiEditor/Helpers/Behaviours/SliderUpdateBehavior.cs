@@ -1,73 +1,60 @@
-﻿using System.Windows.Input;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.VisualTree;
-using Avalonia.Xaml.Interactivity;
-
+﻿using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using Microsoft.Xaml.Behaviors;
 namespace PixiEditor.Helpers.Behaviours;
 #nullable enable
 internal class SliderUpdateBehavior : Behavior<Slider>
 {
-    public static readonly StyledProperty<double> BindingProperty
-        = AvaloniaProperty.Register<SliderUpdateBehavior, double>(nameof(Binding));
+    public static readonly DependencyProperty BindingProperty =
+        DependencyProperty.Register(nameof(Binding), typeof(double), typeof(SliderUpdateBehavior), new(0.0, OnBindingValuePropertyChange));
 
     public double Binding
     {
-        get => GetValue(BindingProperty);
+        get => (double)GetValue(BindingProperty);
         set => SetValue(BindingProperty, value);
     }
 
-    public static readonly StyledProperty<ICommand> DragValueChangedProperty = AvaloniaProperty.Register<SliderUpdateBehavior, ICommand>(
-        nameof(DragValueChanged));
 
+    public static DependencyProperty DragValueChangedProperty = DependencyProperty.Register(nameof(DragValueChanged), typeof(ICommand), typeof(SliderUpdateBehavior));
     public ICommand DragValueChanged
     {
-        get => GetValue(DragValueChangedProperty);
+        get => (ICommand)GetValue(DragValueChangedProperty);
         set => SetValue(DragValueChangedProperty, value);
     }
 
-    public static readonly StyledProperty<ICommand> DragEndedProperty = AvaloniaProperty.Register<SliderUpdateBehavior, ICommand>(
-        nameof(DragEnded));
-
+    public static DependencyProperty DragEndedProperty = DependencyProperty.Register(nameof(DragEnded), typeof(ICommand), typeof(SliderUpdateBehavior));
     public ICommand DragEnded
     {
-        get => GetValue(DragEndedProperty);
+        get => (ICommand)GetValue(DragEndedProperty);
         set => SetValue(DragEndedProperty, value);
     }
 
-    public static readonly StyledProperty<ICommand> DragStartedProperty = AvaloniaProperty.Register<SliderUpdateBehavior, ICommand>(
-        nameof(DragStarted));
+    public static readonly DependencyProperty DragStartedProperty =
+        DependencyProperty.Register(nameof(DragStarted), typeof(ICommand), typeof(SliderUpdateBehavior), new(null));
 
     public ICommand DragStarted
     {
-        get => GetValue(DragStartedProperty);
+        get => (ICommand)GetValue(DragStartedProperty);
         set => SetValue(DragStartedProperty, value);
     }
 
-    public static readonly StyledProperty<ICommand> SetValueCommandProperty = AvaloniaProperty.Register<SliderUpdateBehavior, ICommand>(
-        nameof(SetValueCommand));
+    public static readonly DependencyProperty SetOpacityProperty =
+        DependencyProperty.Register(nameof(SetOpacity), typeof(ICommand), typeof(SliderUpdateBehavior), new(null));
 
-    public ICommand SetValueCommand
+    public ICommand SetOpacity
     {
-        get => GetValue(SetValueCommandProperty);
-        set => SetValue(SetValueCommandProperty, value);
+        get => (ICommand)GetValue(SetOpacityProperty);
+        set => SetValue(SetOpacityProperty, value);
     }
 
-    public static readonly StyledProperty<double> ValueFromSliderProperty = AvaloniaProperty.Register<SliderUpdateBehavior, double>(
-        nameof(ValueFromSlider));
+    public static DependencyProperty ValueFromSliderProperty =
+        DependencyProperty.Register(nameof(ValueFromSlider), typeof(double), typeof(SliderUpdateBehavior), new(OnSliderValuePropertyChange));
     public double ValueFromSlider
     {
         get => (double)GetValue(ValueFromSliderProperty);
         set => SetValue(ValueFromSliderProperty, value);
-    }
-
-    static SliderUpdateBehavior()
-    {
-        BindingProperty.Changed.Subscribe(OnBindingValuePropertyChange);
-        ValueFromSliderProperty.Changed.Subscribe(OnSliderValuePropertyChange);
     }
 
     private bool attached = false;
@@ -76,7 +63,7 @@ internal class SliderUpdateBehavior : Behavior<Slider>
     private bool bindingValueChangedWhileDragging = false;
     private double bindingValueWhileDragging = 0.0;
 
-    private bool skipSetValue;
+    private bool skipSetOpacity;
     
     protected override void OnAttached()
     {
@@ -121,38 +108,38 @@ internal class SliderUpdateBehavior : Behavior<Slider>
         thumb.DragCompleted -= Thumb_DragCompleted;
     }
 
-    private static void OnSliderValuePropertyChange(AvaloniaPropertyChangedEventArgs<double> e)
+    private static void OnSliderValuePropertyChange(DependencyObject slider, DependencyPropertyChangedEventArgs e)
     {
-        SliderUpdateBehavior obj = (SliderUpdateBehavior)e.Sender;
+        SliderUpdateBehavior obj = (SliderUpdateBehavior)slider;
         
         if (obj.dragging)
         {
-            if (obj.DragValueChanged is not null && obj.DragValueChanged.CanExecute(e.NewValue.Value))
-                obj.DragValueChanged.Execute(e.NewValue.Value);
+            if (obj.DragValueChanged is not null && obj.DragValueChanged.CanExecute(e.NewValue))
+                obj.DragValueChanged.Execute(e.NewValue);
         }
-        else if (!obj.skipSetValue)
+        else if (!obj.skipSetOpacity)
         {
-            if (obj.SetValueCommand is not null && obj.SetValueCommand.CanExecute(e.NewValue.Value))
-                obj.SetValueCommand.Execute(e.NewValue.Value);
+            if (obj.SetOpacity is not null && obj.SetOpacity.CanExecute(e.NewValue))
+                obj.SetOpacity.Execute(e.NewValue);
         }
     }
 
-    private static void OnBindingValuePropertyChange(AvaloniaPropertyChangedEventArgs<double> args)
+    private static void OnBindingValuePropertyChange(DependencyObject slider, DependencyPropertyChangedEventArgs e)
     {
-        SliderUpdateBehavior obj = (SliderUpdateBehavior)args.Sender;
-        obj.skipSetValue = true;
+        SliderUpdateBehavior obj = (SliderUpdateBehavior)slider;
+        obj.skipSetOpacity = true;
         if (obj.dragging)
         {
             obj.bindingValueChangedWhileDragging = true;
-            obj.bindingValueWhileDragging = args.NewValue.Value;
-            obj.skipSetValue = false;
+            obj.bindingValueWhileDragging = (double)e.NewValue;
+            obj.skipSetOpacity = false;
             return;
         }
-        obj.ValueFromSlider = args.NewValue.Value;
-        obj.skipSetValue = false;
+        obj.ValueFromSlider = (double)e.NewValue;
+        obj.skipSetOpacity = false;
     }
 
-    private void Thumb_DragCompleted(object sender, VectorEventArgs e)
+    private void Thumb_DragCompleted(object sender, DragCompletedEventArgs e)
     {
         dragging = false;
         if (DragEnded is not null && DragEnded.CanExecute(null))
@@ -162,7 +149,7 @@ internal class SliderUpdateBehavior : Behavior<Slider>
         bindingValueChangedWhileDragging = false;
     }
 
-    private void Thumb_DragStarted(object sender, VectorEventArgs e)
+    private void Thumb_DragStarted(object sender, DragStartedEventArgs e)
     {
         dragging = true;
         if (DragStarted is not null && DragStarted.CanExecute(null))
@@ -171,9 +158,8 @@ internal class SliderUpdateBehavior : Behavior<Slider>
 
     private static Thumb? GetThumb(Slider slider)
     {
-        /*Track? track = slider.Template.FindName("PART_Track", slider) as Track;
-        return track is null ? null : track.Thumb;*/
-        return slider.FindDescendantOfType<Thumb>();
+        Track? track = slider.Template.FindName("PART_Track", slider) as Track;
+        return track is null ? null : track.Thumb;
     }
 
 

@@ -1,4 +1,5 @@
-﻿using PixiEditor.Models.Dialogs;
+﻿using PixiEditor.Models.Enums;
+using System;
 
 namespace PixiEditor.Helpers.Converters;
 

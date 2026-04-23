@@ -1,7 +1,6 @@
 ﻿using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
-using PixiEditor.UI.Common.Localization;
+using PixiEditor.Extensions.Common.Localization;
+using PixiEditor.Models.Localization;
 
 namespace PixiEditor.Helpers.Collections;
 
@@ -26,7 +25,7 @@ public class ActionDisplayList : IEnumerable<KeyValuePair<string, LocalizedStrin
                 notifyUpdate();
                 return;
             }
-
+            
             _dictionary[key] = value.Value;
             notifyUpdate();
         }

@@ -1,18 +1,17 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-using Avalonia.Input;
-using CommunityToolkit.Mvvm.ComponentModel;
-using PixiEditor.Models.Commands.Evaluators;
+﻿using System.Collections;
+using System.ComponentModel;
+using System.Windows.Input;
+using PixiEditor.Extensions.Common.Localization;
 using PixiEditor.Models.Commands.Commands;
-using PixiEditor.Models.Input;
-using PixiEditor.UI.Common.Localization;
+using PixiEditor.Models.DataHolders;
+using PixiEditor.Models.Localization;
 
 namespace PixiEditor.Models.Commands;
 
-internal class CommandGroup : ObservableObject
+internal class CommandGroup : NotifyableObject
 {
-    private List<Command> commands;
-    private List<Command> visibleCommands;
+    private readonly Command[] commands;
+    private readonly Command[] visibleCommands;
 
     private LocalizedString displayName;
 
@@ -24,20 +23,15 @@ internal class CommandGroup : ObservableObject
 
     public bool HasAssignedShortcuts { get; set; }
 
-    public string? IsVisibleProperty { get; set; }
+    public IEnumerable<Command> Commands => commands;
 
-    public string InternalNameGroup { get; set; }
+    public IEnumerable<Command> VisibleCommands => visibleCommands;
 
-    public IReadOnlyList<Command> Commands => commands;
-
-    public IReadOnlyList<Command> VisibleCommands => visibleCommands;
-
-    public CommandGroup(string internalNameGroup, LocalizedString displayName, IEnumerable<Command> commands)
+    public CommandGroup(LocalizedString displayName, IEnumerable<Command> commands)
     {
-        InternalNameGroup = internalNameGroup;
         DisplayName = displayName;
-        this.commands = commands.ToList();
-        visibleCommands = commands.Where(x => !string.IsNullOrEmpty(x.DisplayName.Value)).ToList();
+        this.commands = commands.ToArray();
+        visibleCommands = commands.Where(x => !string.IsNullOrEmpty(x.DisplayName.Value)).ToArray();
 
         foreach (var command in commands)
         {
@@ -46,20 +40,6 @@ internal class CommandGroup : ObservableObject
         }
 
         ILocalizationProvider.Current.OnLanguageChanged += OnLanguageChanged;
-    }
-
-    public void AddCommand(Command command)
-    {
-        command.ShortcutChanged += Command_ShortcutChanged;
-        HasAssignedShortcuts |= command.Shortcut.Key != Key.None;
-        commands.Add(command);
-        if (!string.IsNullOrEmpty(command.DisplayName.Value))
-        {
-            visibleCommands.Add(command);
-        }
-
-        OnPropertyChanged(nameof(VisibleCommands));
-        OnPropertyChanged(nameof(Commands));
     }
 
     private void OnLanguageChanged(Language obj)

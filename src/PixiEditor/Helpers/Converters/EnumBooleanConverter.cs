@@ -1,4 +1,4 @@
-﻿using Avalonia;
+﻿using System.Windows;
 
 namespace PixiEditor.Helpers.Converters;
 
@@ -9,10 +9,10 @@ internal class EnumBooleanConverter : SingleInstanceConverter<EnumBooleanConvert
     {
         string parameterString = parameter as string;
         if (parameterString == null)
-            return AvaloniaProperty.UnsetValue;
+            return DependencyProperty.UnsetValue;
 
         if (Enum.IsDefined(value.GetType(), value) == false)
-            return AvaloniaProperty.UnsetValue;
+            return DependencyProperty.UnsetValue;
 
         object parameterValue = Enum.Parse(value.GetType(), parameterString);
 
@@ -23,14 +23,9 @@ internal class EnumBooleanConverter : SingleInstanceConverter<EnumBooleanConvert
     {
         string parameterString = parameter as string;
         if (parameterString == null)
-            return AvaloniaProperty.UnsetValue;
+            return DependencyProperty.UnsetValue;
 
-        if ((bool)value)
-        {
-            return Enum.Parse(targetType, parameterString);
-        }
-
-        return AvaloniaProperty.UnsetValue;
+        return Enum.Parse(targetType, parameterString);
     }
     #endregion
 }

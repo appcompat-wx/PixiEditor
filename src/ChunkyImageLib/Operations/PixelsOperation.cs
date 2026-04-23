@@ -1,27 +1,24 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core.ColorsImpl;
-using Drawie.Backend.Core.ColorsImpl.Paintables;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
 
 namespace ChunkyImageLib.Operations;
 
 internal class PixelsOperation : IMirroredDrawOperation
 {
     public bool IgnoreEmptyChunks => false;
-
-    private readonly VecF[] pixels;
+    private readonly Point[] pixels;
     private readonly Color color;
     private readonly BlendMode blendMode;
     private readonly Paint paint;
 
     public PixelsOperation(IEnumerable<VecI> pixels, Color color, BlendMode blendMode)
     {
-        this.pixels = pixels.Select(pixel => new VecF(pixel.X, pixel.Y)).ToArray();
+        this.pixels = pixels.Select(pixel => new Point(pixel.X, pixel.Y)).ToArray();
         this.color = color;
         this.blendMode = blendMode;
         paint = new Paint() { BlendMode = blendMode };
@@ -36,12 +33,7 @@ internal class PixelsOperation : IMirroredDrawOperation
         surf.Canvas.Save();
         surf.Canvas.Scale((float)targetChunk.Resolution.Multiplier());
         surf.Canvas.Translate(-chunkPos * ChunkyImage.FullChunkSize);
-        //surf.Canvas.DrawPoints(PointMode.Points, pixels, paint);
-        // Drawing points with GPU chunks doesn't work well, that's why we draw rects instead
-        foreach (var pixel in pixels)
-        {
-            surf.Canvas.DrawRect(new RectD((VecD)pixel, new VecD(1)), paint);
-        }
+        surf.Canvas.DrawPoints(PointMode.Points, pixels, paint);
         surf.Canvas.Restore();
     }
 

@@ -1,66 +1,50 @@
-﻿using ChunkyImageLib.DataHolders;
-using PixiEditor.ChangeableDocument.Actions.Generated;
-using Drawie.Backend.Core.Numerics;
-using PixiEditor.Models.DocumentModels.UpdateableChangeExecutors.Features;
-using PixiEditor.Models.Tools;
-using Drawie.Numerics;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using ChunkyImageLib.DataHolders;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.Models.Enums;
 
 namespace PixiEditor.Models.DocumentModels.UpdateableChangeExecutors;
-internal class TransformReferenceLayerExecutor : UpdateableChangeExecutor, ITransformableExecutor
+internal class TransformReferenceLayerExecutor : UpdateableChangeExecutor
 {
     public override ExecutionState Start()
     {
-        if (document!.ReferenceLayerHandler.ReferenceTexture is null)
+        if (document!.ReferenceLayerViewModel.ReferenceBitmap is null)
             return ExecutionState.Error;
 
-        ShapeCorners corners = document.ReferenceLayerHandler.ReferenceShapeBindable;
-        document.TransformHandler.ShowTransform(DocumentTransformMode.Scale_Rotate_Shear_Perspective, true, corners, true);
-        document.ReferenceLayerHandler.IsTransforming = true;
+        ShapeCorners corners = document.ReferenceLayerViewModel.ReferenceShapeBindable;
+        document.TransformViewModel.ShowTransform(DocumentTransformMode.Scale_Rotate_Shear_NoPerspective, true, corners, true);
+        document.ReferenceLayerViewModel.IsTransforming = true;
         internals!.ActionAccumulator.AddActions(new TransformReferenceLayer_Action(corners));
         return ExecutionState.Success;
     }
 
-    public bool IsTransforming => true;
-
-    public void OnTransformStarted()
-    {
-
-    }
-
-    public void OnTransformChanged(ShapeCorners corners)
+    public override void OnTransformMoved(ShapeCorners corners)
     {
         internals!.ActionAccumulator.AddActions(new TransformReferenceLayer_Action(corners));
     }
 
-    public void OnLineOverlayMoved(VecD start, VecD end) { }
+    public override void OnSelectedObjectNudged(VecI distance) => document!.TransformViewModel.Nudge(distance);
 
-    public void OnSelectedObjectNudged(VecI distance) => document!.TransformHandler.Nudge(distance);
-    public bool IsTransformingMember(Guid id)
-    {
-        return false;
-    }
+    public override void OnMidChangeUndo() => document!.TransformViewModel.Undo();
 
-    public void OnMidChangeUndo() => document!.TransformHandler.Undo();
+    public override void OnMidChangeRedo() => document!.TransformViewModel.Redo();
 
-    public void OnMidChangeRedo() => document!.TransformHandler.Redo();
-
-    public void OnTransformApplied()
+    public override void OnTransformApplied()
     {
         internals!.ActionAccumulator.AddFinishedActions(new EndTransformReferenceLayer_Action());
-        document!.TransformHandler.HideTransform();
-        document.ReferenceLayerHandler.IsTransforming = false;
+        document!.TransformViewModel.HideTransform();
+        document.ReferenceLayerViewModel.IsTransforming = false;
         onEnded!.Invoke(this);
     }
 
     public override void ForceStop()
     {
         internals!.ActionAccumulator.AddFinishedActions(new EndTransformReferenceLayer_Action());
-        document!.TransformHandler.HideTransform();
-        document.ReferenceLayerHandler.IsTransforming = false;
-    }
-
-    public bool IsFeatureEnabled<T>()
-    {
-        return typeof(T) == typeof(ITransformableExecutor);
+        document!.TransformViewModel.HideTransform();
+        document.ReferenceLayerViewModel.IsTransforming = false;
     }
 }

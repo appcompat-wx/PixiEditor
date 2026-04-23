@@ -1,11 +1,9 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
-using PixiEditor.Extensions.CommonApi.Palettes;
-using PixiEditor.Extensions.CommonApi.Palettes.Parsers;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.Extensions.Palettes;
+using PixiEditor.Extensions.Palettes.Parsers;
 using PixiEditor.Helpers;
 
 namespace PixiEditor.Models.IO.PaletteParsers;
@@ -38,7 +36,6 @@ internal class PaintNetTxtParser : PaletteFileParser
         List<PaletteColor> colors = new();
         for (int i = 0; i < lines.Length; i++)
         {
-            // Color format aarrggbb
             string colorLine = lines[i];
             if(colorLine.Length < 8)
                 continue;

@@ -1,13 +1,9 @@
-﻿using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes;
-using PixiEditor.ChangeableDocument.ChangeInfos.Root;
+﻿using PixiEditor.ChangeableDocument.ChangeInfos.Root;
 using PixiEditor.ChangeableDocument.Enums;
-using Drawie.Backend.Core;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Interfaces;
-using BlendMode = Drawie.Backend.Core.Surfaces.BlendMode;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
+using BlendMode = PixiEditor.DrawingApi.Core.Surface.BlendMode;
 
 namespace PixiEditor.ChangeableDocument.Changes.Root;
 
@@ -18,7 +14,7 @@ internal class ResizeImage_Change : Change
     private VecI originalSize;
     private double originalHorAxisY;
     private double originalVerAxisX;
-
+    
     private Dictionary<Guid, CommittedChunkStorage> savedChunks = new();
     private Dictionary<Guid, CommittedChunkStorage> savedMaskChunks = new();
 
@@ -28,54 +24,57 @@ internal class ResizeImage_Change : Change
         this.newSize = size;
         this.method = method;
     }
-
+    
     public override bool InitializeAndValidate(Document target)
     {
         if (newSize.X < 1 || newSize.Y < 1)
             return false;
-
+        
         originalSize = target.Size;
         originalHorAxisY = target.HorizontalSymmetryAxisY;
         originalVerAxisX = target.VerticalSymmetryAxisX;
         return true;
     }
 
-    private static SamplingOptions ToSamplingOptions(ResamplingMethod method) =>
-        (method) switch
+    private static FilterQuality ToFilterQuality(ResamplingMethod method, bool downscaling) =>
+        (method, downscaling) switch
         {
-            (ResamplingMethod.NearestNeighbor) => SamplingOptions.Default,
-            (ResamplingMethod.Bilinear) => SamplingOptions.Bilinear,
-            (ResamplingMethod.Bicubic) => SamplingOptions.Bicubic,
+            (ResamplingMethod.NearestNeighbor, _) => FilterQuality.None,
+            (ResamplingMethod.Bilinear, true) => FilterQuality.Medium,
+            (ResamplingMethod.Bilinear, false) => FilterQuality.Low,
+            (ResamplingMethod.Bicubic, _) => FilterQuality.High,
             _ => throw new ArgumentOutOfRangeException(),
         };
 
     private void ScaleChunkyImage(ChunkyImage image)
     {
-        using Surface originalSurface = Surface.ForProcessing(originalSize, image.ProcessingColorSpace);
+        using Surface originalSurface = new(originalSize);
         image.DrawMostUpToDateRegionOn(
-            new(VecI.Zero, originalSize),
+            new(VecI.Zero, originalSize), 
             ChunkResolution.Full,
-            originalSurface.DrawingSurface.Canvas,
+            originalSurface.DrawingSurface,
             VecI.Zero);
+        
+        bool downscaling = newSize.LengthSquared < originalSize.LengthSquared;
+        FilterQuality quality = ToFilterQuality(method, downscaling);
+        using Paint paint = new()
+        {
+            FilterQuality = quality, 
+            BlendMode = BlendMode.Src,
+        };
 
-        SamplingOptions quality = ToSamplingOptions(method);
-
-        using Paint paint = new() {BlendMode = BlendMode.Src };
-
-        using Surface newSurface = Surface.ForProcessing(newSize, image.ProcessingColorSpace);
+        using Surface newSurface = new(newSize);
         newSurface.DrawingSurface.Canvas.Save();
         newSurface.DrawingSurface.Canvas.Scale(newSize.X / (float)originalSize.X, newSize.Y / (float)originalSize.Y);
-        using var snapshot = originalSurface.DrawingSurface.Snapshot();
-        newSurface.DrawingSurface.Canvas.DrawImage(snapshot, 0, 0, quality, paint);
+        newSurface.DrawingSurface.Canvas.DrawSurface(originalSurface.DrawingSurface, 0, 0, paint);
         newSurface.DrawingSurface.Canvas.Restore();
-
+        
         image.EnqueueResize(newSize);
         image.EnqueueClear();
         image.EnqueueDrawImage(VecI.Zero, newSurface);
     }
-
-    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply,
-        out bool ignoreInUndo)
+    
+    public override OneOf<None, IChangeInfo, List<IChangeInfo>> Apply(Document target, bool firstApply, out bool ignoreInUndo)
     {
         if (originalSize == newSize)
         {
@@ -89,30 +88,19 @@ internal class ResizeImage_Change : Change
 
         target.ForEveryMember(member =>
         {
-            if (member is ImageLayerNode layer)
+            if (member is Layer layer)
             {
-                layer.ForEveryFrame((img, id) =>
-                {
-                    ScaleChunkyImage(img);
-                    var affected = img.FindAffectedArea();
-                    savedChunks[id] = new CommittedChunkStorage(img, affected.Chunks);
-                    img.CommitChanges();
-                });
+                ScaleChunkyImage(layer.LayerImage);
+                var affected = layer.LayerImage.FindAffectedArea();
+                savedChunks[layer.GuidValue] = new CommittedChunkStorage(layer.LayerImage, affected.Chunks);
+                layer.LayerImage.CommitChanges();
             }
-            else if (member is IScalable scalableLayer)
+            if (member.Mask is not null)
             {
-                VecD multiplier = new VecD(newSize.X / (double)originalSize.X, newSize.Y / (double)originalSize.Y);
-                scalableLayer.Resize(multiplier);
-            }
-
-            // Add support for different Layer types
-
-            if (member.EmbeddedMask is not null)
-            {
-                ScaleChunkyImage(member.EmbeddedMask);
-                var affected = member.EmbeddedMask.FindAffectedArea();
-                savedMaskChunks[member.Id] = new CommittedChunkStorage(member.EmbeddedMask, affected.Chunks);
-                member.EmbeddedMask.CommitChanges();
+                ScaleChunkyImage(member.Mask);
+                var affected = member.Mask.FindAffectedArea();
+                savedMaskChunks[member.GuidValue] = new CommittedChunkStorage(member.Mask, affected.Chunks);
+                member.Mask.CommitChanges();
             }
         });
 
@@ -125,28 +113,20 @@ internal class ResizeImage_Change : Change
         target.Size = originalSize;
         target.ForEveryMember((member) =>
         {
-            if (member is ImageLayerNode layer)
+            if (member is Layer layer)
             {
-                layer.ForEveryFrame((layerImage, id) =>
-                {
-                    layerImage.EnqueueResize(originalSize);
-                    layerImage.EnqueueClear();
-                    savedChunks[id].ApplyChunksToImage(layerImage);
-                    layerImage.CommitChanges();
-                });
+                layer.LayerImage.EnqueueResize(originalSize);
+                layer.LayerImage.EnqueueClear();
+                savedChunks[layer.GuidValue].ApplyChunksToImage(layer.LayerImage);
+                layer.LayerImage.CommitChanges();
             }
-            else if (member is IScalable scalableLayer)
+            
+            if (member.Mask is not null)
             {
-                VecD multiplier = new VecD(originalSize.X / (double)newSize.X, originalSize.Y / (double)newSize.Y);
-                scalableLayer.Resize(multiplier);
-            }
-
-            if (member.EmbeddedMask is not null)
-            {
-                member.EmbeddedMask.EnqueueResize(originalSize);
-                member.EmbeddedMask.EnqueueClear();
-                savedMaskChunks[member.Id].ApplyChunksToImage(member.EmbeddedMask);
-                member.EmbeddedMask.CommitChanges();
+                member.Mask.EnqueueResize(originalSize);
+                member.Mask.EnqueueClear();
+                savedMaskChunks[member.GuidValue].ApplyChunksToImage(member.Mask);
+                member.Mask.CommitChanges();
             }
         });
 
@@ -156,7 +136,7 @@ internal class ResizeImage_Change : Change
         foreach (var stored in savedChunks)
             stored.Value.Dispose();
         savedChunks = new();
-
+        
         foreach (var stored in savedMaskChunks)
             stored.Value.Dispose();
         savedMaskChunks = new();

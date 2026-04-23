@@ -1,7 +1,6 @@
 ﻿using PixiEditor.ChangeableDocument.Enums;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Vector;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface.Vector;
 
 namespace PixiEditor.ChangeableDocument.Changes.Selection;
 internal class SelectLasso_UpdateableChange : UpdateableChange
@@ -11,14 +10,12 @@ internal class SelectLasso_UpdateableChange : UpdateableChange
     private VectorPath? originalPath;
     private VectorPath path = new() { FillType = PathFillType.EvenOdd };
     private readonly SelectionMode mode;
-    private string renderOutput;
 
     [GenerateUpdateableChangeActions]
-    public SelectLasso_UpdateableChange(VecI point, SelectionMode mode, string renderOutput)
+    public SelectLasso_UpdateableChange(VecI point, SelectionMode mode)
     {
         initialPoint = point;
         this.mode = mode;
-        this.renderOutput = renderOutput;
     }
 
     [UpdateChangeMethod]
@@ -29,13 +26,7 @@ internal class SelectLasso_UpdateableChange : UpdateableChange
 
     public override bool InitializeAndValidate(Document target)
     {
-        VecI targetSize = target.Size;
-        if (!string.IsNullOrEmpty(renderOutput))
-        {
-            targetSize = target.GetRenderOutputSize(renderOutput);
-        }
-
-        constraint = new RectI(VecI.Zero, targetSize);
+        constraint = new RectI(VecI.Zero, target.Size);
         path.MoveTo(initialPoint.KeepInside(constraint));
         originalPath = new VectorPath(target.Selection.SelectionPath);
         return true;

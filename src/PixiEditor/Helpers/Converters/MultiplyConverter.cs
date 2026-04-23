@@ -1,5 +1,5 @@
 ﻿using System.Globalization;
-using Avalonia;
+using System.Windows;
 
 namespace PixiEditor.Helpers.Converters;
 internal class MultiplyConverter : SingleInstanceConverter<MultiplyConverter>
@@ -9,7 +9,7 @@ internal class MultiplyConverter : SingleInstanceConverter<MultiplyConverter>
         double? actuallyValue = NumberToDouble(value);
         double? factor = NumberToDouble(parameter);
         if (actuallyValue is null || factor is null)
-            return AvaloniaProperty.UnsetValue;
+            return DependencyProperty.UnsetValue;
         return actuallyValue * factor;
     }
 
@@ -18,7 +18,7 @@ internal class MultiplyConverter : SingleInstanceConverter<MultiplyConverter>
         double? actuallyValue = NumberToDouble(value);
         double? factor = NumberToDouble(parameter);
         if (actuallyValue is null || factor is null)
-            return AvaloniaProperty.UnsetValue;
+            return DependencyProperty.UnsetValue;
         return actuallyValue / factor;
     }
 

@@ -1,16 +1,6 @@
-﻿using System.Threading.Tasks;
-using Avalonia.Controls;
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿namespace PixiEditor.Models.Dialogs;
 
-namespace PixiEditor.Models.Dialogs;
-
-internal abstract class CustomDialog : ObservableObject
+internal abstract class CustomDialog : NotifyableObject
 {
-    protected Window OwnerWindow { get; }
-
-    public CustomDialog(Window ownerWindow)
-    {
-        this.OwnerWindow = ownerWindow;
-    }
-    public abstract Task<bool> ShowDialog();
+    public abstract bool ShowDialog();
 }

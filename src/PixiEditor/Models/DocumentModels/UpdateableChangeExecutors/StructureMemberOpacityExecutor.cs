@@ -1,5 +1,4 @@
-﻿using PixiEditor.ChangeableDocument.Actions.Generated;
-using PixiEditor.Models.Tools;
+﻿using PixiEditor.Models.Enums;
 
 namespace PixiEditor.Models.DocumentModels.UpdateableChangeExecutors;
 internal class StructureMemberOpacityExecutor : UpdateableChangeExecutor
@@ -9,7 +8,7 @@ internal class StructureMemberOpacityExecutor : UpdateableChangeExecutor
     {
         if (document.SelectedStructureMember is null)
             return ExecutionState.Error;
-        memberGuid = document.SelectedStructureMember.Id;
+        memberGuid = document.SelectedStructureMember.GuidValue;
         StructureMemberOpacity_Action action = new StructureMemberOpacity_Action(memberGuid, document.SelectedStructureMember.OpacityBindable);
         internals.ActionAccumulator.AddActions(action);
         return ExecutionState.Success;
