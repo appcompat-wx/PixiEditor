@@ -1,8 +1,5 @@
 ﻿using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace ChunkyImageLib.Operations;
 internal class ChunkyImageOperation : IMirroredDrawOperation
@@ -11,19 +8,15 @@ internal class ChunkyImageOperation : IMirroredDrawOperation
     private readonly VecI targetPos;
     private readonly bool mirrorHorizontal;
     private readonly bool mirrorVertical;
-    private readonly bool drawUpToDate;
 
     public bool IgnoreEmptyChunks => false;
-    public bool NeedsDrawInSrgb => false;
 
-    public ChunkyImageOperation(ChunkyImage imageToDraw, VecI targetPos, bool mirrorHorizontal, bool mirrorVertical,
-        bool drawUpToDate)
+    public ChunkyImageOperation(ChunkyImage imageToDraw, VecI targetPos, bool mirrorHorizontal, bool mirrorVertical)
     {
         this.imageToDraw = imageToDraw;
         this.targetPos = targetPos;
         this.mirrorHorizontal = mirrorHorizontal;
         this.mirrorVertical = mirrorVertical;
-        this.drawUpToDate = drawUpToDate;
     }
 
     public void DrawOnChunk(Chunk targetChunk, VecI chunkPos)
@@ -34,7 +27,7 @@ internal class ChunkyImageOperation : IMirroredDrawOperation
             VecI topLeftImageCorner = GetTopLeft();
             RectD clippingRect = RectD.Create(
                 OperationHelper.ConvertForResolution(topLeftImageCorner - pixelPos, targetChunk.Resolution),
-                OperationHelper.ConvertForResolution(drawUpToDate ? imageToDraw.LatestSize : imageToDraw.CommittedSize, targetChunk.Resolution));
+                OperationHelper.ConvertForResolution(imageToDraw.CommittedSize, targetChunk.Resolution));
             targetChunk.Surface.DrawingSurface.Canvas.ClipRect(clippingRect);
         }
 
@@ -64,41 +57,36 @@ internal class ChunkyImageOperation : IMirroredDrawOperation
         VecI bottomLeft = OperationHelper.GetChunkPos(
             new VecI(chunkCenterOnImage.X - halfChunk.X, chunkCenterOnImage.Y + halfChunk.Y), ChunkyImage.FullChunkSize);
 
-        Func<VecI, ChunkResolution, Canvas, VecD, Paint?, SamplingOptions?, bool> drawMethod = drawUpToDate ? imageToDraw.DrawMostUpToDateChunkOn : imageToDraw.DrawCommittedChunkOn;
-        
-        drawMethod(
+        imageToDraw.DrawCommittedChunkOn(
             topLeft,
             targetChunk.Resolution,
-            targetChunk.Surface.DrawingSurface.Canvas,
-            (VecI)((topLeft * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()), null, null);
+            targetChunk.Surface.DrawingSurface,
+            (VecI)((topLeft * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()));
 
         VecI gridShift = targetPos % ChunkyImage.FullChunkSize;
         if (gridShift.X != 0)
         {
-            drawMethod(
+            imageToDraw.DrawCommittedChunkOn(
             topRight,
             targetChunk.Resolution,
-            targetChunk.Surface.DrawingSurface.Canvas,
-            (VecI)((topRight * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()),
-            null, null);
+            targetChunk.Surface.DrawingSurface,
+            (VecI)((topRight * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()));
         }
         if (gridShift.Y != 0)
         {
-            drawMethod(
+            imageToDraw.DrawCommittedChunkOn(
             bottomLeft,
             targetChunk.Resolution,
-            targetChunk.Surface.DrawingSurface.Canvas,
-            (VecI)((bottomLeft * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()),
-            null, null);
+            targetChunk.Surface.DrawingSurface,
+            (VecI)((bottomLeft * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()));
         }
         if (gridShift.X != 0 && gridShift.Y != 0)
         {
-            drawMethod(
+            imageToDraw.DrawCommittedChunkOn(
             bottomRight,
             targetChunk.Resolution,
-            targetChunk.Surface.DrawingSurface.Canvas,
-            (VecI)((bottomRight * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()),
-            null, null);
+            targetChunk.Surface.DrawingSurface,
+            (VecI)((bottomRight * ChunkyImage.FullChunkSize - chunkCenterOnImage).Add(ChunkyImage.FullChunkSize / 2) * targetChunk.Resolution.Multiplier()));
         }
 
         targetChunk.Surface.DrawingSurface.Canvas.Restore();
@@ -127,8 +115,7 @@ internal class ChunkyImageOperation : IMirroredDrawOperation
             newPos = (VecI)newPos.ReflectX((double)verAxisX).Round();
         if (horAxisY is not null)
             newPos = (VecI)newPos.ReflectY((double)horAxisY).Round();
-        return new ChunkyImageOperation(imageToDraw, newPos, mirrorHorizontal ^ (verAxisX is not null), mirrorVertical ^ (horAxisY is not null),
-            drawUpToDate);
+        return new ChunkyImageOperation(imageToDraw, newPos, mirrorHorizontal ^ (verAxisX is not null), mirrorVertical ^ (horAxisY is not null));
     }
 
     public void Dispose() { }

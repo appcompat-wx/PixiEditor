@@ -1,7 +1,9 @@
 ﻿using System.Net;
-using System.Net.Http.Json;
+using System.Net.Http;
+using Newtonsoft.Json;
+using PixiEditor.Extensions.Palettes;
+using PixiEditor.Models.DataHolders.Palettes;
 using PixiEditor.Models.Dialogs;
-using PixiEditor.Models.Palettes;
 
 namespace PixiEditor.Models.ExternalServices;
 
@@ -19,14 +21,15 @@ internal static class LospecPaletteFetcher
             HttpResponseMessage response = await client.GetAsync(url);
             if (response.StatusCode == HttpStatusCode.OK)
             {
-                var content = await response.Content.ReadFromJsonAsync<PaletteObject>();
+                string content = await response.Content.ReadAsStringAsync();
+                var obj = JsonConvert.DeserializeObject<PaletteObject>(content);
 
-                if (content is { Colors: not null })
+                if (obj is { Colors: not null })
                 {
-                    ReadjustColors(content.Colors);
+                    ReadjustColors(obj.Colors);
                 }
 
-                return content.ToPalette();
+                return obj.ToPalette();
             }
         }
         catch (HttpRequestException)

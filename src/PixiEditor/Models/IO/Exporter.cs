@@ -1,54 +1,43 @@
-﻿using System.IO.Compression;
+﻿using System.IO;
+using System.IO.Compression;
+using System.Reflection.Metadata;
 using System.Runtime.InteropServices;
-using Avalonia;
-using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Platform.Storage;
+using System.Security;
+using System.Windows;
+using System.Windows.Media.Imaging;
 using ChunkyImageLib;
-using Drawie.Backend.Core;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.ImageData;
+using ChunkyImageLib.DataHolders;
+using Microsoft.Win32;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface.ImageData;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
 using PixiEditor.Helpers;
-using PixiEditor.Models.Files;
-using Drawie.Numerics;
-using PixiEditor.UI.Common.Localization;
-using PixiEditor.ViewModels.Document;
+using PixiEditor.Models.Dialogs;
+using PixiEditor.Models.Enums;
+using PixiEditor.ViewModels.SubViewModels.Document;
 
 namespace PixiEditor.Models.IO;
 
-internal enum SaveResultType
+internal enum DialogSaveResult
 {
     Success = 0,
     InvalidPath = 1,
     ConcurrencyError = 2,
     SecurityError = 3,
     IoError = 4,
-    CustomError = 5,
-    UnknownError = 6,
-    Cancelled = 7,
+    UnknownError = 5,
+    Cancelled = 6,
 }
 
-internal class SaveResult
+internal enum SaveResult
 {
-    public SaveResultType ResultType { get; set; }
-    public string? ErrorMessage { get; set; }
-
-    public SaveResult(SaveResultType resultType, string? errorMessage = null)
-    {
-        ResultType = resultType;
-        ErrorMessage = errorMessage;
-    }
-}
-
-internal class ExporterResult
-{
-    public SaveResult Result { get; set; }
-    public string Path { get; set; }
-
-    public ExporterResult(SaveResult result, string path)
-    {
-        Result = result;
-        Path = path;
-    }
+    Success = 0,
+    InvalidPath = 1,
+    ConcurrencyError = 2,
+    SecurityError = 3,
+    IoError = 4,
+    UnknownError = 5,
 }
 
 internal class Exporter
@@ -56,178 +45,80 @@ internal class Exporter
     /// <summary>
     /// Attempts to save file using a SaveFileDialog
     /// </summary>
-    public static async Task<ExporterResult> TrySaveWithDialog(DocumentViewModel document, ExportConfig exportConfig,
-        ExportJob? job)
+    public static DialogSaveResult TrySaveWithDialog(DocumentViewModel document, out string path, VecI? exportSize = null)
     {
-        ExporterResult result = new(new SaveResult(SaveResultType.UnknownError), null);
-
-        if (Application.Current.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        path = "";
+        SaveFileDialog dialog = new SaveFileDialog
         {
-            try
-            {
-                var pickerResult = await desktop.MainWindow.StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
-                {
-                    FileTypeChoices = SupportedFilesHelper.BuildSaveFilter(
-                        FileTypeDialogDataSet.SetKind.Any & ~FileTypeDialogDataSet.SetKind.Video),
-                    DefaultExtension = "pixi"
-                });
+            Filter = SupportedFilesHelper.BuildSaveFilter(true),
+            FilterIndex = 0,
+            DefaultExt = "pixi"
+        };
 
-                
-                if (pickerResult.File is not { } file || string.IsNullOrEmpty(file.Name))
-                {
-                    result.Result.ResultType = SaveResultType.Cancelled;
-                    return result;
-                }
-                
-                var (fileType, fileName) = SupportedFilesHelper.GetSaveFileTypeAndPath(FileTypeDialogDataSet.SetKind.Any, file, pickerResult.SelectedFileType);
+        bool? result = dialog.ShowDialog();
+        if (result is null || result == false)
+            return DialogSaveResult.Cancelled;
 
-                (SaveResult Result, string finalPath) saveResult =
-                    await TrySaveUsingDataFromDialog(document, fileName, fileType, exportConfig, job);
-                if (saveResult.Result.ResultType == SaveResultType.Success)
-                {
-                    result.Path = saveResult.finalPath;
-                }
+        var fileType = SupportedFilesHelper.GetSaveFileTypeFromFilterIndex(true, dialog.FilterIndex);
 
-                result.Result = saveResult.Result;
-            }
-            catch (COMException e)
-            {
-                result.Result = new SaveResult(SaveResultType.CustomError, new LocalizedString("COM_EXCEPTION_ERROR", e.HResult));
-                return result;
-            }
-            catch (Exception e)
-            {
-                CrashHelper.SendExceptionInfo(e);
-                result.Result = new SaveResult(SaveResultType.UnknownError, e.Message);
-                return result;
-            }
-        }
+        var saveResult = TrySaveUsingDataFromDialog(document, dialog.FileName, fileType, out string fixedPath, exportSize);
+        if (saveResult == SaveResult.Success)
+            path = fixedPath;
 
-        return result;
+        return (DialogSaveResult)saveResult;
     }
 
     /// <summary>
     /// Takes data as returned by SaveFileDialog and attempts to use it to save the document
     /// </summary>
-    public static async Task<(SaveResult result, string finalPath)> TrySaveUsingDataFromDialog(
-        DocumentViewModel document, string pathFromDialog, IoFileType fileTypeFromDialog, ExportConfig exportConfig,
-        ExportJob? job)
+    public static SaveResult TrySaveUsingDataFromDialog(DocumentViewModel document, string pathFromDialog, FileType fileTypeFromDialog, out string finalPath, VecI? exportSize = null)
     {
-        string finalPath = SupportedFilesHelper.FixFileExtension(pathFromDialog, fileTypeFromDialog);
-        var saveResult = await TrySaveAsync(document, finalPath, exportConfig, job);
-        if (saveResult.ResultType != SaveResultType.Success)
+        finalPath = SupportedFilesHelper.FixFileExtension(pathFromDialog, fileTypeFromDialog);
+        var saveResult = TrySave(document, finalPath, exportSize);
+        if (saveResult != SaveResult.Success)
             finalPath = "";
 
-        return (saveResult, finalPath);
+        return saveResult;
     }
 
     /// <summary>
     /// Attempts to save the document into the given location, filetype is inferred from path
     /// </summary>
-    public static async Task<SaveResult> TrySaveAsync(DocumentViewModel document, string pathWithExtension,
-        ExportConfig exportConfig, ExportJob? job)
+    public static SaveResult TrySave(DocumentViewModel document, string pathWithExtension, VecI? exportSize = null)
     {
         string directory = Path.GetDirectoryName(pathWithExtension);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            return new SaveResult(SaveResultType.InvalidPath);
-
-        if (exportConfig.ExportFramesToFolder)
-        {
-            try
-            {
-                await ExportFramesToFolderAsync(document, directory, exportConfig, job);
-                job?.Finish();
-                return new SaveResult(SaveResultType.Success);
-            }
-            catch (Exception e)
-            {
-                job?.Finish();
-                Console.WriteLine(e);
-                CrashHelper.SendExceptionInfo(e);
-                return new SaveResult(SaveResultType.UnknownError);
-            }
-        }
+            return SaveResult.InvalidPath;
 
         var typeFromPath = SupportedFilesHelper.ParseImageFormat(Path.GetExtension(pathWithExtension));
 
-        if (typeFromPath is null)
-            return new SaveResult(SaveResultType.CustomError, "ERR_UNKNOWN_FILE_FORMAT");
+        if (typeFromPath == FileType.Pixi)
+        {
+            return TrySaveAsPixi(document, pathWithExtension);
+        }
 
-        try
+        var maybeBitmap = document.MaybeRenderWholeImage();
+        if (maybeBitmap.IsT0)
+            return SaveResult.ConcurrencyError;
+        var bitmap = maybeBitmap.AsT1;
+
+        if (!encodersFactory.ContainsKey(typeFromPath))
         {
-            var result = await typeFromPath.TrySaveAsync(pathWithExtension, document, exportConfig, job);
-            job?.Finish();
-            return result;
+            return SaveResult.UnknownError;
         }
-        catch (Exception e)
-        {
-            job?.Finish();
-            Console.WriteLine(e);
-            CrashHelper.SendExceptionInfo(e);
-            return new SaveResult(SaveResultType.UnknownError);
-        }
+
+        return TrySaveAs(encodersFactory[typeFromPath](), pathWithExtension, bitmap, exportSize);
+
     }
 
-    public static SaveResult TrySave(DocumentViewModel document, string pathWithExtension,
-        ExportConfig exportConfig, ExportJob? job)
+    static Dictionary<FileType, Func<BitmapEncoder>> encodersFactory = new Dictionary<FileType, Func<BitmapEncoder>>();
+
+    static Exporter()
     {
-        string directory = Path.GetDirectoryName(pathWithExtension);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            return new SaveResult(SaveResultType.InvalidPath);
-
-        var typeFromPath = SupportedFilesHelper.ParseImageFormat(Path.GetExtension(pathWithExtension));
-
-        if (typeFromPath is null)
-            return new SaveResult(SaveResultType.CustomError, "ERR_UNKNOWN_FILE_FORMAT");
-
-        try
-        {
-            var result = typeFromPath.TrySave(pathWithExtension, document, exportConfig, job);
-            job?.Finish();
-            return result;
-        }
-        catch (Exception e)
-        {
-            job?.Finish();
-            Console.WriteLine(e);
-            CrashHelper.SendExceptionInfo(e);
-            return new SaveResult(SaveResultType.UnknownError);
-        }
-    }
-
-    private static async Task ExportFramesToFolderAsync(DocumentViewModel document, string directory,
-        ExportConfig exportConfig, ExportJob? job)
-    {
-        if (!Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        int totalFrames = document.AnimationDataViewModel.GetLastVisibleFrame() - 1;
-        document.RenderFramesProgressive(
-            (surface, frame) =>
-        {
-            job?.CancellationTokenSource.Token.ThrowIfCancellationRequested();
-            job?.Report(((double)frame / totalFrames),
-                new LocalizedString("RENDERING_FRAME", frame, totalFrames));
-            if (exportConfig.ExportSize != surface.Size)
-            {
-                var resized = surface.ResizeNearestNeighbor(exportConfig.ExportSize);
-                SaveAsPng(Path.Combine(directory, $"{frame + 1}.png"), resized);
-            }
-            else
-            {
-                SaveAsPng(Path.Combine(directory, $"{frame + 1}.png"), surface);
-            }
-
-        }, CancellationToken.None, exportConfig.ExportOutput);
-    }
-
-    public static void SaveAsPng(string path, Surface surface)
-    {
-        using var snapshot = surface.DrawingSurface.Snapshot();
-        using var fileStream = new FileStream(path, FileMode.Create);
-        snapshot.Encode(EncodedImageFormat.Png).SaveTo(fileStream);
+        encodersFactory[FileType.Png] = () => new PngBitmapEncoder();
+        encodersFactory[FileType.Jpeg] = () => new JpegBitmapEncoder();
+        encodersFactory[FileType.Bmp] = () => new BmpBitmapEncoder();
+        encodersFactory[FileType.Gif] = () => new GifBitmapEncoder();
     }
 
     public static void SaveAsGZippedBytes(string path, Surface surface)
@@ -243,19 +134,75 @@ internal class Exporter
         var bytes = new byte[rectToSave.Width * rectToSave.Height * 8 + 8];
         try
         {
-            surface.DrawingSurface.ReadPixels(imageInfo, unmanagedBuffer, rectToSave.Width * 8, rectToSave.Left,
-                rectToSave.Top);
+            surface.DrawingSurface.ReadPixels(imageInfo, unmanagedBuffer, rectToSave.Width * 8, rectToSave.Left, rectToSave.Top);
             Marshal.Copy(unmanagedBuffer, bytes, 8, rectToSave.Width * rectToSave.Height * 8);
         }
         finally
         {
             Marshal.FreeHGlobal(unmanagedBuffer);
         }
-
         BitConverter.GetBytes(rectToSave.Width).CopyTo(bytes, 0);
         BitConverter.GetBytes(rectToSave.Height).CopyTo(bytes, 4);
         using FileStream outputStream = new(path, FileMode.Create);
         using GZipStream compressedStream = new GZipStream(outputStream, CompressionLevel.Fastest);
         compressedStream.Write(bytes);
+    }
+
+    /// <summary>
+    /// Saves image to PNG file. Messes with the passed bitmap.
+    /// </summary>
+    private static SaveResult TrySaveAs(BitmapEncoder encoder, string savePath, Surface bitmap, VecI? exportSize)
+    {
+        try
+        {
+            if (exportSize is not null && exportSize != bitmap.Size)
+                bitmap = bitmap.ResizeNearestNeighbor((VecI)exportSize);
+
+            if (encoder is (JpegBitmapEncoder or BmpBitmapEncoder))
+                bitmap.DrawingSurface.Canvas.DrawColor(Colors.White, DrawingApi.Core.Surface.BlendMode.Multiply);
+
+            using var stream = new FileStream(savePath, FileMode.Create);
+            encoder.Frames.Add(BitmapFrame.Create(bitmap.ToWriteableBitmap()));
+            encoder.Save(stream);
+        }
+        catch (SecurityException)
+        {
+            return SaveResult.SecurityError;
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            return SaveResult.SecurityError;
+        }
+        catch (IOException)
+        {
+            return SaveResult.IoError;
+        }
+        catch
+        {
+            return SaveResult.UnknownError;
+        }
+        return SaveResult.Success;
+    }
+
+    private static SaveResult TrySaveAsPixi(DocumentViewModel document, string pathWithExtension)
+    {
+        try
+        {
+            Parser.PixiParser.Serialize(document.ToSerializable(), pathWithExtension);
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            return SaveResult.SecurityError;
+        }
+        catch (IOException)
+        {
+            return SaveResult.IoError;
+        }
+        catch
+        {
+            return SaveResult.UnknownError;
+        }
+
+        return SaveResult.Success;
     }
 }

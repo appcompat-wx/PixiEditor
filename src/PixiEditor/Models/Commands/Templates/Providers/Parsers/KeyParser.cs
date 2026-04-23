@@ -1,6 +1,6 @@
-﻿using Avalonia.Input;
+﻿using System.Windows.Input;
 
-namespace PixiEditor.Models.Commands.Templates.Providers.Parsers;
+namespace PixiEditor.Models.Commands.Templates.Parsers;
 
 public static class KeyParser
 {
@@ -100,9 +100,6 @@ public static class KeyParser
                 return true;
             case ")":
                 parsed = Key.D0;
-                return true;
-            case "|":
-                parsed = Key.Oem5;
                 return true;
             default:
                 parsed = Key.None;

@@ -1,9 +1,6 @@
-﻿using Drawie.Backend.Core.Numerics;
-using PixiEditor.Models.Handlers;
-using PixiEditor.Models.Handlers.Tools;
-using PixiEditor.Models.Tools;
-using Drawie.Numerics;
-using PixiEditor.Models.Controllers.InputDevice;
+﻿using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.Models.Enums;
+using PixiEditor.ViewModels.SubViewModels.Tools.Tools;
 
 namespace PixiEditor.Models.DocumentModels.UpdateableChangeExecutors;
 
@@ -13,50 +10,37 @@ internal class ColorPickerToolExecutor : UpdateableChangeExecutor
     private bool includeReference;
     private bool includeCanvas;
     private DocumentScope scope;
-    private IColorsHandler? colorsViewModel;
-    private IWindowHandler? windowHandler;
+    private ColorsViewModel? colorsViewModel;
 
     public override ExecutionState Start()
     {
-        colorsViewModel = GetHandler<IColorsHandler>();
-        IColorPickerHandler? tool = GetHandler<IColorPickerHandler>();
+        colorsViewModel = ViewModelMain.Current?.ColorsSubViewModel;
+        ColorPickerToolViewModel? tool = ViewModelMain.Current?.ToolsSubViewModel.GetTool<ColorPickerToolViewModel>();
 
         if (colorsViewModel is null || tool is null)
             return ExecutionState.Error;
 
         scope = tool.Mode;
-        includeReference = tool.PickFromReferenceLayer && document!.ReferenceLayerHandler.ReferenceTexture is not null;
+        includeReference = tool.PickFromReferenceLayer && document!.ReferenceLayerViewModel.ReferenceBitmap is not null;
         includeCanvas = tool.PickFromCanvas;
-
-        windowHandler = GetHandler<IWindowHandler>();
-
-        string? customOutput = windowHandler.ActiveWindow is IViewport viewport ? viewport.RenderOutputName : null;
-        customOutput = customOutput == "DEFAULT" ? null : customOutput;
-
-        colorsViewModel.PrimaryColor = document.PickColor(controller.LastPrecisePosition, scope, includeReference, includeCanvas, document.AnimationHandler.ActiveFrameBindable, document.ReferenceLayerHandler.IsTopMost, customOutput);
+        
+        colorsViewModel.PrimaryColor = document.PickColor(controller.LastPrecisePosition, scope, includeReference, includeCanvas, document.ReferenceLayerViewModel.IsTopMost);
         return ExecutionState.Success;
     }
 
-    public override void OnPrecisePositionChange(MouseOnCanvasEventArgs args)
+    public override void OnPrecisePositionChange(VecD pos)
     {
         if (!includeReference)
             return;
-
-        string? customOutput = windowHandler?.ActiveWindow is IViewport viewport ? viewport.RenderOutputName : null;
-        customOutput = customOutput == "DEFAULT" ? null : customOutput;
-
-        colorsViewModel.PrimaryColor = document.PickColor(args.Point.PositionOnCanvas, scope, includeReference, includeCanvas, document.AnimationHandler.ActiveFrameBindable, document.ReferenceLayerHandler.IsTopMost, customOutput);
+        colorsViewModel.PrimaryColor = document.PickColor(pos, scope, includeReference, includeCanvas, document.ReferenceLayerViewModel.IsTopMost);
     }
 
-    public override void OnPixelPositionChange(VecI pos, MouseOnCanvasEventArgs args)
+    public override void OnPixelPositionChange(VecI pos)
     {
-        string? customOutput = windowHandler?.ActiveWindow is IViewport viewport ? viewport.RenderOutputName : null;
-        customOutput = customOutput == "DEFAULT" ? null : customOutput;
-
-        colorsViewModel.PrimaryColor = document.PickColor(pos, scope, includeReference, includeCanvas, document.AnimationHandler.ActiveFrameBindable, document.ReferenceLayerHandler.IsTopMost, customOutput);
+        colorsViewModel.PrimaryColor = document.PickColor(pos, scope, includeReference, includeCanvas, document.ReferenceLayerViewModel.IsTopMost);
     }
 
-    public override void OnLeftMouseButtonUp(VecD argsPositionOnCanvas)
+    public override void OnLeftMouseButtonUp()
     {
         onEnded?.Invoke(this);
     }

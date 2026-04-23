@@ -1,5 +1,5 @@
 ﻿using System.Globalization;
-using Avalonia;
+using System.Windows;
 using PixiEditor.Zoombox;
 
 namespace PixiEditor.Helpers.Converters;
@@ -9,7 +9,7 @@ internal class ZoomModeToHitTestVisibleConverter : SingleInstanceConverter<ZoomM
     public override object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         if (value is not ZoomboxMode zoomboxMode)
-            return AvaloniaProperty.UnsetValue;
+            return DependencyProperty.UnsetValue;
         return zoomboxMode == ZoomboxMode.Normal;
     }
 }

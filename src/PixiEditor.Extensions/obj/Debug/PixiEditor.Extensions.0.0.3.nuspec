@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>PixiEditor.Extensions</id>
+    <version>0.0.3</version>
+    <title>PixiEditor Extensions</title>
+    <authors>PixiEditor Organization</authors>
+    <description>Package for creating custom extensions for pixel art editor PixiEditor</description>
+    <copyright>PixiEditor Organization</copyright>
+    <repository type="git" />
+    <dependencies>
+      <group targetFramework="net7.0-windows7.0">
+        <dependency id="Microsoft.Extensions.DependencyInjection" version="7.0.0" exclude="Build,Analyzers" />
+        <dependency id="Microsoft.Extensions.DependencyInjection.Abstractions" version="7.0.0" exclude="Build,Analyzers" />
+        <dependency id="Newtonsoft.Json" version="13.0.3" exclude="Build,Analyzers" />
+        <dependency id="StyleCop.Analyzers" version="1.1.118" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+    <frameworkReferences>
+      <group targetFramework="net7.0-windows7.0">
+        <frameworkReference name="Microsoft.WindowsDesktop.App.WPF" />
+      </group>
+    </frameworkReferences>
+  </metadata>
+  <files>
+    <file src="C:\AppBuild\PixiEditorDotNetCore\src\PixiEditor.Extensions\bin\Debug\net7.0-windows\PixiEditor.Extensions.dll" target="lib\net7.0-windows7.0\PixiEditor.Extensions.dll" />
+  </files>
+</package>

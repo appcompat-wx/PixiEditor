@@ -1,7 +1,6 @@
 ﻿using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Vector;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface.Vector;
 
 namespace ChunkyImageLib.Operations;
 internal class ClearPathOperation : IMirroredDrawOperation
@@ -10,7 +9,6 @@ internal class ClearPathOperation : IMirroredDrawOperation
     private RectI pathTightBounds;
 
     public bool IgnoreEmptyChunks => true;
-    public bool NeedsDrawInSrgb => false;
 
     public ClearPathOperation(VectorPath path, RectI? pathTightBounds = null)
     {

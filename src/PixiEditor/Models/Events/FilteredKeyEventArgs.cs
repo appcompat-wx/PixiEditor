@@ -1,36 +1,33 @@
-﻿using Avalonia.Input;
+﻿using System.Windows.Input;
 
 namespace PixiEditor.Models.Events;
 #nullable enable
 internal class FilteredKeyEventArgs : EventArgs
 {
     public FilteredKeyEventArgs(
-        Key unfilteredKey, Key key, KeyStates state, bool isRepeat, bool isShiftDown, bool isCtrlDown, bool isAltDown, bool isMetaDown)
+        Key unfilteredKey, Key key, KeyStates state, bool isRepeat, bool isShiftDown, bool isCtrlDown, bool isAltDown)
     {
         UnfilteredKey = unfilteredKey;
         Key = key;
         State = state;
         IsRepeat = isRepeat;
 
-        KeyModifiers modifiers = KeyModifiers.None;
+        ModifierKeys modifiers = ModifierKeys.None;
         if (isShiftDown)
-            modifiers |= KeyModifiers.Shift;
+            modifiers |= ModifierKeys.Shift;
         if (isCtrlDown)
-            modifiers |= KeyModifiers.Control;
+            modifiers |= ModifierKeys.Control;
         if (isAltDown)
-            modifiers |= KeyModifiers.Alt;
-        if (isMetaDown)
-            modifiers |= KeyModifiers.Meta;
+            modifiers |= ModifierKeys.Alt;
         Modifiers = modifiers;
     }
 
-    public KeyModifiers Modifiers { get; }
+    public ModifierKeys Modifiers { get; }
     public Key UnfilteredKey { get; }
     public Key Key { get; }
     public KeyStates State { get; }
     public bool IsRepeat { get; }
-    public bool IsShiftDown => (Modifiers & KeyModifiers.Shift) != 0;
-    public bool IsCtrlDown => (Modifiers & KeyModifiers.Control) != 0;
-    public bool IsAltDown => (Modifiers & KeyModifiers.Alt) != 0;
-    public bool IsMetaDown => (Modifiers & KeyModifiers.Meta) != 0;
+    public bool IsShiftDown => (Modifiers & ModifierKeys.Shift) != 0;
+    public bool IsCtrlDown => (Modifiers & ModifierKeys.Control) != 0;
+    public bool IsAltDown => (Modifiers & ModifierKeys.Alt) != 0;
 }

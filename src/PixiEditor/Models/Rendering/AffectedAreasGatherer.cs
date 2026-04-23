@@ -1,27 +1,14 @@
-﻿using System.Collections.Generic;
-using System.Diagnostics;
+﻿using System.ComponentModel.DataAnnotations;
 using ChunkyImageLib;
 using ChunkyImageLib.DataHolders;
-using ChunkyImageLib.Operations;
 using PixiEditor.ChangeableDocument;
-using PixiEditor.ChangeableDocument.Actions.Generated;
-using PixiEditor.ChangeableDocument.Changeables.Animations;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Interfaces;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes;
 using PixiEditor.ChangeableDocument.Changeables.Interfaces;
 using PixiEditor.ChangeableDocument.ChangeInfos;
-using PixiEditor.ChangeableDocument.ChangeInfos.Animation;
 using PixiEditor.ChangeableDocument.ChangeInfos.Drawing;
-using PixiEditor.ChangeableDocument.ChangeInfos.NodeGraph;
-using PixiEditor.ChangeableDocument.ChangeInfos.Objects;
 using PixiEditor.ChangeableDocument.ChangeInfos.Properties;
 using PixiEditor.ChangeableDocument.ChangeInfos.Root;
 using PixiEditor.ChangeableDocument.ChangeInfos.Structure;
-using PixiEditor.ChangeableDocument.ChangeInfos.Vectors;
-using Drawie.Backend.Core.Numerics;
-using PixiEditor.Models.DocumentPassthroughActions;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.ChangeInfos.NodeGraph.Blackboard;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace PixiEditor.Models.Rendering;
 #nullable enable
@@ -30,44 +17,13 @@ internal class AffectedAreasGatherer
     private readonly DocumentChangeTracker tracker;
 
     public AffectedArea MainImageArea { get; private set; } = new();
-    public HashSet<Guid> ChangedMembers { get; private set; } = new();
-    public bool IgnoreAnimationPreviews { get; private set; }
-    public HashSet<Guid> ChangedMasks { get; private set; } = new();
-    public HashSet<Guid> ChangedKeyFrames { get; private set; } = new();
+    public Dictionary<Guid, AffectedArea> ImagePreviewAreas { get; private set; } = new();
+    public Dictionary<Guid, AffectedArea> MaskPreviewAreas { get; private set; } = new();
 
-
-    private KeyFrameTime ActiveFrame { get; set; }
-    public HashSet<Guid> ChangedNodes { get; set; } = new();
-
-    private bool alreadyAddedWholeCanvasToEveryImagePreview = false;
-
-    public AffectedAreasGatherer(KeyFrameTime activeFrame, DocumentChangeTracker tracker,
-        IReadOnlyList<IChangeInfo> changes, bool refreshAllPreviews)
+    public AffectedAreasGatherer(DocumentChangeTracker tracker, IReadOnlyList<IChangeInfo> changes)
     {
         this.tracker = tracker;
-        ActiveFrame = activeFrame;
-
-        if (refreshAllPreviews)
-        {
-            AddWholeCanvasToMainImage();
-            AddWholeCanvasToEveryImagePreview(false);
-            AddWholeCanvasToEveryMaskPreview();
-            AddAllNodesToImagePreviews();
-            AddAllKeyFrames();
-            return;
-        }
-
         ProcessChanges(changes);
-
-        var outputNode = tracker.Document.NodeGraph.OutputNode;
-        if (outputNode is null)
-            return;
-
-        if (tracker.Document.NodeGraph.CalculateExecutionQueue(tracker.Document.NodeGraph.OutputNode)
-            .Any(x => x is ICustomShaderNode))
-        {
-            AddWholeCanvasToMainImage(); // Detecting what pixels shader might affect is very hard, so we just redraw everything
-        }
     }
 
     private void ProcessChanges(IReadOnlyList<IChangeInfo> changes)
@@ -80,286 +36,89 @@ internal class AffectedAreasGatherer
                     if (info.Area.Chunks is null)
                         throw new InvalidOperationException("Chunks must not be null");
                     AddToMainImage(info.Area);
-                    AddToImagePreviews(info.Id, true);
-                    AddToMaskPreview(info.Id);
-                    AddToNodePreviews(info.Id);
+                    AddToImagePreviews(info.GuidValue, info.Area, true);
+                    AddToMaskPreview(info.GuidValue, info.Area);
                     break;
                 case LayerImageArea_ChangeInfo info:
                     if (info.Area.Chunks is null)
                         throw new InvalidOperationException("Chunks must not be null");
                     AddToMainImage(info.Area);
-                    AddToImagePreviews(info.Id);
-                    AddToNodePreviews(info.Id);
-                    break;
-                case TransformObject_ChangeInfo info:
-                    AddToMainImage(info.Area);
-                    AddToImagePreviews(info.NodeGuid);
-                    AddToNodePreviews(info.NodeGuid);
+                    AddToImagePreviews(info.GuidValue, info.Area);
                     break;
                 case CreateStructureMember_ChangeInfo info:
-                    AddAllToMainImage(info.Id, 0);
-                    AddAllToImagePreviews(info.Id, 0);
-                    AddAllToMaskPreview(info.Id);
-                    AddToNodePreviews(info.Id);
+                    AddAllToMainImage(info.GuidValue);
+                    AddAllToImagePreviews(info.GuidValue);
+                    AddAllToMaskPreview(info.GuidValue);
                     break;
                 case DeleteStructureMember_ChangeInfo info:
                     AddWholeCanvasToMainImage();
-                    AddWholeCanvasToImagePreviews(info
-                        .Id); // TODO: ParentGuid was here, make sure previews are updated correctly
+                    AddWholeCanvasToImagePreviews(info.ParentGuid);
                     break;
                 case MoveStructureMember_ChangeInfo info:
-                    AddAllToMainImage(info.Id, ActiveFrame);
-                    AddAllToImagePreviews(info.Id, ActiveFrame, true);
+                    AddAllToMainImage(info.GuidValue);
+                    AddAllToImagePreviews(info.GuidValue, true);
                     if (info.ParentFromGuid != info.ParentToGuid)
                         AddWholeCanvasToImagePreviews(info.ParentFromGuid);
                     break;
                 case Size_ChangeInfo:
                     AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(false);
+                    AddWholeCanvasToEveryImagePreview();
                     AddWholeCanvasToEveryMaskPreview();
                     break;
                 case StructureMemberMask_ChangeInfo info:
                     AddWholeCanvasToMainImage();
-                    AddWholeCanvasToImagePreviews(info.Id, true);
-                    AddToMaskPreview(info.Id);
-                    AddToNodePreviews(info.Id);
+                    AddWholeCanvasToMaskPreview(info.GuidValue);
+                    AddWholeCanvasToImagePreviews(info.GuidValue, true);
                     break;
                 case StructureMemberBlendMode_ChangeInfo info:
-                    AddAllToMainImage(info.Id, ActiveFrame);
-                    AddAllToImagePreviews(info.Id, ActiveFrame, true);
-                    AddToNodePreviews(info.Id);
+                    AddAllToMainImage(info.GuidValue);
+                    AddAllToImagePreviews(info.GuidValue, true);
                     break;
                 case StructureMemberClipToMemberBelow_ChangeInfo info:
-                    AddAllToMainImage(info.Id, ActiveFrame);
-                    AddAllToImagePreviews(info.Id, ActiveFrame, true);
-                    AddToNodePreviews(info.Id);
+                    AddAllToMainImage(info.GuidValue);
+                    AddAllToImagePreviews(info.GuidValue, true);
                     break;
                 case StructureMemberOpacity_ChangeInfo info:
-                    AddAllToMainImage(info.Id, ActiveFrame);
-                    AddAllToImagePreviews(info.Id, ActiveFrame, true);
-                    AddToNodePreviews(info.Id);
+                    AddAllToMainImage(info.GuidValue);
+                    AddAllToImagePreviews(info.GuidValue, true);
                     break;
                 case StructureMemberIsVisible_ChangeInfo info:
-                    AddAllToMainImage(info.Id, ActiveFrame);
-                    AddAllToImagePreviews(info.Id, ActiveFrame, true);
-                    AddToNodePreviews(info.Id);
+                    AddAllToMainImage(info.GuidValue);
+                    AddAllToImagePreviews(info.GuidValue, true);
                     break;
                 case StructureMemberMaskIsVisible_ChangeInfo info:
-                    AddAllToMainImage(info.Id, ActiveFrame, false);
-                    AddAllToImagePreviews(info.Id, ActiveFrame, true);
-                    AddToNodePreviews(info.Id);
-                    break;
-                case CreateRasterKeyFrame_ChangeInfo info:
-                    if (info.CloneFromExisting)
-                    {
-                        AddAllToMainImage(info.TargetLayerGuid, info.Frame);
-                        AddAllToImagePreviews(info.TargetLayerGuid, info.Frame);
-                    }
-                    else
-                    {
-                        AddWholeCanvasToMainImage();
-                        AddWholeCanvasToImagePreviews(info.TargetLayerGuid);
-                    }
-
-                    AddKeyFrame(info.KeyFrameId);
-                    break;
-                case SetActiveFrame_PassthroughAction:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(true);
-                    AddAllNodesToImagePreviews();
-                    IgnoreAnimationPreviews = true;
-                    break;
-                case KeyFrameLength_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(true);
-                    break;
-                case DeleteKeyFrame_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(true);
-                    break;
-                case KeyFrameVisibility_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(true);
-                    break;
-                case ConnectProperty_ChangeInfo info:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(false);
-                    AddToNodePreviews(info.InputNodeId);
-                    if (info.OutputNodeId.HasValue)
-                    {
-                        AddToNodePreviews(info.OutputNodeId.Value);
-                    }
-
-                    break;
-                case PropertyValueUpdated_ChangeInfo info:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(false);
-                    AddToNodePreviews(info.NodeId);
-                    break;
-                case ToggleOnionSkinning_PassthroughAction:
-                    AddWholeCanvasToMainImage();
-                    break;
-                case OnionFrames_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    break;
-                case VectorShape_ChangeInfo info:
-                    AddToMainImage(info.Affected);
-                    AddToImagePreviews(info.LayerId);
-                    AddToNodePreviews(info.LayerId);
-                    break;
-                case ProcessingColorSpace_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(false);
-                    AddWholeCanvasToEveryMaskPreview();
-                    break;
-                case RefreshPreview_PassthroughAction info:
-                    ProcessRefreshPreview(info);
-                    break;
-                case BlackboardVariable_ChangeInfo or BlackboardVariableRemoved_ChangeInfo or RenameBlackboardVariable_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(false);
-                    AddAllNodesToImagePreviews();
-                    break;
-                case FallbackAnimationToLayerImage_ChangeInfo:
-                    AddWholeCanvasToMainImage();
-                    AddWholeCanvasToEveryImagePreview(true);
-                    AddAllNodesToImagePreviews();
+                    AddAllToMainImage(info.GuidValue, false);
+                    AddAllToImagePreviews(info.GuidValue, true);
                     break;
             }
         }
     }
 
-    private void ProcessRefreshPreview(RefreshPreview_PassthroughAction info)
-    {
-        if (info.SubId == null)
-        {
-            if (info.ElementToRender == nameof(StructureNode.EmbeddedMask))
-            {
-                AddToMaskPreview(info.Id);
-            }
-            else
-            {
-                AddToImagePreviews(info.Id);
-                AddToNodePreviews(info.Id);
-                AddAllKeyFrames();
-            }
-        }
-        else
-        {
-            AddKeyFrame(info.SubId.Value);
-        }
-    }
-
-    private void AddAllKeyFrames()
-    {
-        ChangedKeyFrames ??= new HashSet<Guid>();
-        tracker.Document.ForEveryReadonlyMember((member) =>
-        {
-            foreach (var keyFrame in member.KeyFrames)
-            {
-                ChangedKeyFrames.Add(keyFrame.KeyFrameGuid);
-            }
-
-            ChangedKeyFrames.Add(member.Id);
-        });
-    }
-
-    private void AddKeyFrame(Guid infoKeyFrameId)
-    {
-        ChangedKeyFrames ??= new HashSet<Guid>();
-        ChangedKeyFrames.Add(infoKeyFrameId);
-    }
-
-    private void AddToNodePreviews(Guid nodeId)
-    {
-        ChangedNodes ??= new HashSet<Guid>();
-        if (!ChangedNodes.Contains(nodeId))
-        {
-            ChangedNodes.Add(nodeId);
-        }
-    }
-
-    private void AddAllNodesToImagePreviews()
-    {
-        foreach (var node in tracker.Document.NodeGraph.AllNodes)
-        {
-            AddToNodePreviews(node.Id);
-        }
-    }
-
-    private void AddAllToImagePreviews(Guid memberGuid, KeyFrameTime frame, bool ignoreSelf = false)
+    private void AddAllToImagePreviews(Guid memberGuid, bool ignoreSelf = false)
     {
         var member = tracker.Document.FindMember(memberGuid);
-        if (member is IReadOnlyImageNode layer)
+        if (member is IReadOnlyLayer layer)
         {
-            var result = layer.GetLayerImageAtFrame(frame.Frame);
-            if (result == null)
-            {
-                AddWholeCanvasToImagePreviews(memberGuid, ignoreSelf);
-                return;
-            }
-
-            AddToImagePreviews(member, ignoreSelf);
+            var chunks = layer.LayerImage.FindAllChunks();
+            AddToImagePreviews(memberGuid, new AffectedArea(chunks), ignoreSelf);
         }
-        else if (member is IReadOnlyFolderNode folder)
+        else if (member is IReadOnlyFolder folder)
         {
             AddWholeCanvasToImagePreviews(memberGuid, ignoreSelf);
-            /*foreach (var child in folder.Children)
-                AddAllToImagePreviews(child.Id, frame);*/
-        }
-        else if (member is IReadOnlyLayerNode genericLayerNode)
-        {
-            var tightBounds = genericLayerNode.GetTightBounds(frame);
-            if (tightBounds is not null)
-            {
-                AddToImagePreviews(member, ignoreSelf);
-            }
-            else
-            {
-                AddWholeCanvasToImagePreviews(memberGuid, ignoreSelf);
-            }
+            foreach (var child in folder.Children)
+                AddAllToImagePreviews(child.GuidValue);
         }
     }
 
-    private void AddAllToMainImage(Guid memberGuid, KeyFrameTime frame, bool useMask = true)
+    private void AddAllToMainImage(Guid memberGuid, bool useMask = true)
     {
         var member = tracker.Document.FindMember(memberGuid);
-        if (member is IReadOnlyImageNode layer)
+        if (member is IReadOnlyLayer layer)
         {
-            var result = layer.GetLayerImageAtFrame(frame.Frame);
-            if (result == null)
-            {
-                AddWholeCanvasToMainImage();
-                return;
-            }
-
-            var chunks = result.FindAllChunks();
-            if (layer.EmbeddedMask is not null && layer.MaskIsVisible.Value && useMask)
-                chunks.IntersectWith(layer.EmbeddedMask.FindAllChunks());
+            var chunks = layer.LayerImage.FindAllChunks();
+            if (layer.Mask is not null && layer.MaskIsVisible && useMask)
+                chunks.IntersectWith(layer.Mask.FindAllChunks());
             AddToMainImage(new AffectedArea(chunks));
-        }
-        else if (member is IReadOnlyLayerNode genericLayer)
-        {
-            var tightBounds = genericLayer.GetTightBounds(frame);
-            if (tightBounds is not null)
-            {
-                var affectedArea = new AffectedArea(
-                    OperationHelper.FindChunksTouchingRectangle((RectI)tightBounds.Value, ChunkyImage.FullChunkSize));
-
-                var lastArea = new AffectedArea(affectedArea);
-
-                AddToMainImage(affectedArea);
-            }
-            else
-            {
-                AddWholeCanvasToMainImage();
-            }
-        }
-        else if (member is IReadOnlyFolderNode folder)
-        {
-            AddWholeCanvasToMainImage();
-            /*foreach (var child in folder.Children)
-                AddAllToMainImage(child.Id, frame);*/
         }
         else
         {
@@ -371,19 +130,18 @@ internal class AffectedAreasGatherer
     {
         if (!tracker.Document.TryFindMember(memberGuid, out var member))
             return;
-        if (member.EmbeddedMask is not null)
+        if (member.Mask is not null)
         {
-            var chunks = member.EmbeddedMask.FindAllChunks();
-            AddToMaskPreview(memberGuid);
+            var chunks = member.Mask.FindAllChunks();
+            AddToMaskPreview(memberGuid, new AffectedArea(chunks));
         }
-
-        if (member is IReadOnlyFolderNode folder)
+        if (member is IReadOnlyFolder folder)
         {
-            /*foreach (var child in folder.Children)
-                AddAllToMaskPreview(child.Id);
-        */
+            foreach (var child in folder.Children)
+                AddAllToMaskPreview(child.GuidValue);
         }
     }
+
 
     private void AddToMainImage(AffectedArea area)
     {
@@ -392,34 +150,39 @@ internal class AffectedAreasGatherer
         MainImageArea = temp;
     }
 
-    private void AddToImagePreviews(Guid memberGuid, bool ignoreSelf = false)
+    private void AddToImagePreviews(Guid memberGuid, AffectedArea area, bool ignoreSelf = false)
     {
-        var sourceMember = tracker.Document.FindMember(memberGuid);
-        if (sourceMember is null)
-        {
-            // If the member is not found, we cannot add it to previews
+        var path = tracker.Document.FindMemberPath(memberGuid);
+        if (path.Count < 2)
             return;
-        }
-
-        AddToImagePreviews(sourceMember, ignoreSelf);
-    }
-
-    private void AddToImagePreviews(IReadOnlyStructureNode sourceMember, bool ignoreSelf)
-    {
-        var path = tracker.Document.GetParents(sourceMember.Id);
-        path.Insert(0, sourceMember);
-        for (int i = ignoreSelf ? 1 : 0; i < path.Count; i++)
+        for (int i = ignoreSelf ? 1 : 0; i < path.Count - 1; i++)
         {
             var member = path[i];
-            if (member == null) continue;
-
-            ChangedMembers.Add(member.Id);
+            if (!ImagePreviewAreas.ContainsKey(member.GuidValue))
+            {
+                ImagePreviewAreas[member.GuidValue] = new AffectedArea(area);
+            }
+            else
+            {
+                var temp = ImagePreviewAreas[member.GuidValue];
+                temp.UnionWith(area);
+                ImagePreviewAreas[member.GuidValue] = temp;
+            }
         }
     }
 
-    private void AddToMaskPreview(Guid memberGuid)
+    private void AddToMaskPreview(Guid memberGuid, AffectedArea area)
     {
-        ChangedMasks.Add(memberGuid);
+        if (!MaskPreviewAreas.ContainsKey(memberGuid))
+        {
+            MaskPreviewAreas[memberGuid] = new AffectedArea(area);
+        }
+        else
+        {
+            var temp = MaskPreviewAreas[memberGuid];
+            temp.UnionWith(area);
+            MaskPreviewAreas[memberGuid] = temp;
+        }
     }
 
 
@@ -431,41 +194,37 @@ internal class AffectedAreasGatherer
     private void AddWholeCanvasToImagePreviews(Guid memberGuid, bool ignoreSelf = false)
     {
         var path = tracker.Document.FindMemberPath(memberGuid);
-        if (path.Count < 1 || path.Count == 1 && ignoreSelf)
+        if (path.Count < 2)
             return;
         // skip root folder
-        for (int i = ignoreSelf ? 1 : 0; i < path.Count; i++)
+        for (int i = ignoreSelf ? 1 : 0; i < path.Count - 1; i++)
         {
             var member = path[i];
-            if (member is null) continue;
-
-            ChangedMembers.Add(member.Id);
+            if (!ImagePreviewAreas.ContainsKey(member.GuidValue))
+                ImagePreviewAreas[member.GuidValue] = new AffectedArea();
+            ImagePreviewAreas[member.GuidValue] = AddWholeArea(ImagePreviewAreas[member.GuidValue]);
         }
     }
 
-    private void AddWholeCanvasToEveryImagePreview(bool onlyWithKeyFrames)
+    private void AddWholeCanvasToMaskPreview(Guid memberGuid)
     {
-        if (alreadyAddedWholeCanvasToEveryImagePreview)
-            return;
+        if (!MaskPreviewAreas.ContainsKey(memberGuid))
+            MaskPreviewAreas[memberGuid] = new AffectedArea();
+        MaskPreviewAreas[memberGuid] = AddWholeArea(MaskPreviewAreas[memberGuid]);
+    }
 
-        tracker.Document.ForEveryReadonlyMember((member) =>
-        {
-            if (!onlyWithKeyFrames || member.KeyFrames.Count > 0)
-            {
-                AddWholeCanvasToImagePreviews(member.Id);
-            }
-        });
-        alreadyAddedWholeCanvasToEveryImagePreview = true;
+
+    private void AddWholeCanvasToEveryImagePreview()
+    {
+        tracker.Document.ForEveryReadonlyMember((member) => AddWholeCanvasToImagePreviews(member.GuidValue));
     }
 
     private void AddWholeCanvasToEveryMaskPreview()
     {
-        tracker.Document.ForEveryReadonlyMember((member) =>
+        tracker.Document.ForEveryReadonlyMember((member) => 
         {
-            if (member.EmbeddedMask is not null)
-            {
-                ChangedMasks.Add(member.Id);
-            }
+            if (member.Mask is not null)
+                AddWholeCanvasToMaskPreview(member.GuidValue);
         });
     }
 
@@ -481,7 +240,6 @@ internal class AffectedAreasGatherer
                 area.Chunks.Add(new(i, j));
             }
         }
-
         area.GlobalArea = new RectI(VecI.Zero, tracker.Document.Size);
         return area;
     }

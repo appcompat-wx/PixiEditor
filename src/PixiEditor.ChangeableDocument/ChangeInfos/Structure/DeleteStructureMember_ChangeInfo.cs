@@ -1,5 +1,3 @@
-﻿using PixiEditor.ChangeableDocument.ChangeInfos.NodeGraph;
+﻿namespace PixiEditor.ChangeableDocument.ChangeInfos.Structure;
 
-namespace PixiEditor.ChangeableDocument.ChangeInfos.Structure;
-
-public record class DeleteStructureMember_ChangeInfo(Guid Id) : DeleteNode_ChangeInfo(Id);
+public record class DeleteStructureMember_ChangeInfo(Guid GuidValue, Guid ParentGuid) : IChangeInfo;

@@ -1,7 +1,7 @@
 ﻿using System.IO;
-using System.Threading.Tasks;
-using PixiEditor.Extensions.CommonApi.Palettes;
-using PixiEditor.Extensions.CommonApi.Palettes.Parsers;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.Extensions.Palettes;
+using PixiEditor.Extensions.Palettes.Parsers;
 
 namespace PixiEditor.Models.IO.PaletteParsers.JascPalFile;
 
@@ -10,7 +10,7 @@ namespace PixiEditor.Models.IO.PaletteParsers.JascPalFile;
 /// </summary>
 internal class JascFileParser : PaletteFileParser
 {
-    private static readonly string[] _supportedFileExtensions = new string[] { ".pal", ".psppalette" };
+    private static readonly string[] _supportedFileExtensions = new string[] { ".pal" };
     public override string[] SupportedFileExtensions => _supportedFileExtensions;
     public override string FileName => "Jasc Palette";
 

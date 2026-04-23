@@ -1,16 +1,18 @@
-﻿using Avalonia.Input;
-using PixiEditor.Models.Handlers;
+﻿using System.Windows.Input;
+using PixiEditor.ViewModels;
 
 namespace PixiEditor.Models.Commands.Commands;
 
 internal partial class Command
 {
-    internal class ToolCommand(IToolsHandler handler, bool transient) : Command(transient ? handler.SetToolTransient : handler.SetTool, CommandController.Current.CanExecuteEvaluators["PixiEditor.HasDocument"])
+    internal class ToolCommand : Command
     {
         public Type ToolType { get; init; }
-        public IToolHandler? Handler { get; init; }
-        public bool TransientImmediate { get; init; } = false;
 
-        public override object GetParameter() => Handler != null ? Handler : ToolType;
+        public Key TransientKey { get; init; }
+
+        public override object GetParameter() => ToolType;
+
+        public ToolCommand() : base(ViewModelMain.Current.ToolsSubViewModel.SetTool, CommandController.Current.CanExecuteEvaluators["PixiEditor.HasDocument"]) { }
     }
 }

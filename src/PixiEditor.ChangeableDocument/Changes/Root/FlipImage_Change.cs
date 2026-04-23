@@ -1,12 +1,9 @@
 ﻿using ChunkyImageLib.Operations;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes;
 using PixiEditor.ChangeableDocument.ChangeInfos.Root;
 using PixiEditor.ChangeableDocument.Enums;
-using Drawie.Backend.Core;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Interfaces;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
 using BlendMode = PixiEditor.ChangeableDocument.Enums.BlendMode;
 
 namespace PixiEditor.ChangeableDocument.Changes.Root;
@@ -15,14 +12,12 @@ internal sealed class FlipImage_Change : Change
 {
     private readonly FlipType flipType;
     private List<Guid> membersToFlip;
-    private int frame;
 
     [GenerateMakeChangeAction]
-    public FlipImage_Change(FlipType flipType, int frame, List<Guid>? membersToFlip = null)
+    public FlipImage_Change(FlipType flipType, List<Guid>? membersToFlip = null)
     {
         this.flipType = flipType;
         membersToFlip ??= new List<Guid>();
-        this.frame = frame;
         this.membersToFlip = membersToFlip;
     }
     
@@ -53,7 +48,7 @@ internal sealed class FlipImage_Change : Change
     {
         using Paint paint = new()
         {
-            BlendMode = Drawie.Backend.Core.Surfaces.BlendMode.Src
+            BlendMode = DrawingApi.Core.Surface.BlendMode.Src
         };
 
         RectI bounds = new RectI(VecI.Zero, img.LatestSize);
@@ -66,14 +61,14 @@ internal sealed class FlipImage_Change : Change
             }
         }
 
-        using Surface originalSurface = Surface.ForProcessing(img.LatestSize, img.ProcessingColorSpace);
+        using Surface originalSurface = new(img.LatestSize);
         img.DrawMostUpToDateRegionOn(
             new RectI(VecI.Zero, img.LatestSize), 
             ChunkResolution.Full,
-            originalSurface.DrawingSurface.Canvas,
+            originalSurface.DrawingSurface,
             VecI.Zero);
 
-        using Surface flipped = Surface.ForProcessing(img.LatestSize, img.ProcessingColorSpace);
+        using Surface flipped = new Surface(img.LatestSize);
 
         bool flipX = flipType == FlipType.Horizontal;
         bool flipY = flipType == FlipType.Vertical;
@@ -102,33 +97,22 @@ internal sealed class FlipImage_Change : Change
 
         target.ForEveryMember(member =>
         {
-            if (membersToFlip.Count == 0 || membersToFlip.Contains(member.Id))
+            if (membersToFlip.Count == 0 || membersToFlip.Contains(member.GuidValue))
             {
-                if (member is ImageLayerNode layer)
+                if (member is Layer layer)
                 {
-                    var image = layer.GetLayerImageAtFrame(frame);
-                    FlipImage(image);
+                    FlipImage(layer.LayerImage);
                     changes.Add(
-                        new LayerImageArea_ChangeInfo(member.Id, image.FindAffectedArea()));
-                    image.CommitChanges();
-                }
-                else if (member is ITransformableObject transformableObject)
-                {
-                    RectD? tightBounds = member.GetTightBounds(frame);
-                    if(tightBounds == null) return;
-                    transformableObject.TransformationMatrix = transformableObject.TransformationMatrix.PostConcat(
-                        Matrix3X3.CreateScale(
-                            flipType == FlipType.Horizontal ? -1 : 1,
-                            flipType == FlipType.Vertical ? -1 : 1, 
-                            (float)tightBounds.Value.Center.X, (float)tightBounds.Value.Center.Y));
+                        new LayerImageArea_ChangeInfo(member.GuidValue, layer.LayerImage.FindAffectedArea()));
+                    layer.LayerImage.CommitChanges();
                 }
 
-                if (member.EmbeddedMask is not null)
+                if (member.Mask is not null)
                 {
-                    FlipImage(member.EmbeddedMask);
+                    FlipImage(member.Mask);
                     changes.Add(
-                        new MaskArea_ChangeInfo(member.Id, member.EmbeddedMask.FindAffectedArea()));
-                    member.EmbeddedMask.CommitChanges();
+                        new MaskArea_ChangeInfo(member.GuidValue, member.Mask.FindAffectedArea()));
+                    member.Mask.CommitChanges();
                 }
             }
         });

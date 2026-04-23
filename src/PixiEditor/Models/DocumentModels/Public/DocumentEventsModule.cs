@@ -1,22 +1,20 @@
-﻿using Avalonia.Input;
+﻿using System.Windows.Input;
+using ChunkyImageLib.DataHolders;
 using PixiEditor.ChangeableDocument.Enums;
-using Drawie.Backend.Core.ColorsImpl;
-using Drawie.Backend.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
 using PixiEditor.Models.Events;
-using PixiEditor.Models.Handlers;
-using Drawie.Numerics;
-using PixiEditor.Models.Controllers.InputDevice;
-using PixiEditor.Views.Overlays.SymmetryOverlay;
+using PixiEditor.ViewModels.SubViewModels.Document;
+using PixiEditor.Views.UserControls.SymmetryOverlay;
 
 namespace PixiEditor.Models.DocumentModels.Public;
 internal class DocumentEventsModule
 {
-    private IDocument DocumentsHandler { get; }
+    private DocumentViewModel Document { get; }
     private DocumentInternalParts Internals { get; }
 
-    public DocumentEventsModule(IDocument documentsHandler, DocumentInternalParts internals)
+    public DocumentEventsModule(DocumentViewModel document, DocumentInternalParts internals)
     {
-        DocumentsHandler = documentsHandler;
+        Document = document;
         Internals = internals;
     }
 
@@ -25,35 +23,27 @@ internal class DocumentEventsModule
 
     public void OnConvertedKeyDown(FilteredKeyEventArgs args)
     {
-        Internals.ChangeController.ConvertedKeyDownInlet(args);
-        DocumentsHandler.TransformHandler.KeyModifiersInlet(args.IsShiftDown, args.IsCtrlDown, args.IsAltDown);
+        Internals.ChangeController.ConvertedKeyDownInlet(args.Key);
+        Document.TransformViewModel.ModifierKeysInlet(args.IsShiftDown, args.IsCtrlDown, args.IsAltDown);
     }
     public void OnConvertedKeyUp(FilteredKeyEventArgs args)
     {
-        Internals.ChangeController.ConvertedKeyUpInlet(args);
-        DocumentsHandler.TransformHandler.KeyModifiersInlet(args.IsShiftDown, args.IsCtrlDown, args.IsAltDown);
+        Internals.ChangeController.ConvertedKeyUpInlet(args.Key);
+        Document.TransformViewModel.ModifierKeysInlet(args.IsShiftDown, args.IsCtrlDown, args.IsAltDown);
     }
 
-    public void OnCanvasLeftMouseButtonDown(MouseOnCanvasEventArgs args) => Internals.ChangeController.LeftMouseButtonDownInlet(args);
-    public void OnCanvasMouseMove(MouseOnCanvasEventArgs args)
+    public void OnCanvasLeftMouseButtonDown(VecD pos) => Internals.ChangeController.LeftMouseButtonDownInlet(pos);
+    public void OnCanvasMouseMove(VecD newPos)
     {
-        DocumentsHandler.CoordinatesString = $"X: {(int)args.Point.PositionOnCanvas.X} Y: {(int)args.Point.PositionOnCanvas.Y}";
-        Internals.ChangeController.MouseMoveInlet(args);
+        Document.CoordinatesString = $"X: {(int)newPos.X} Y: {(int)newPos.Y}";
+        Internals.ChangeController.MouseMoveInlet(newPos);
     }
-
-    public void OnCanvasLeftMouseButtonUp(VecD argsPositionOnCanvas) => Internals.ChangeController.LeftMouseButtonUpInlet(argsPositionOnCanvas);
-    public void OnCanvasRightMouseButtonDown(MouseOnCanvasEventArgs args) => Internals.ChangeController.RightMouseButtonDownInlet(args);
-    public void OnCanvasRightMouseButtonUp(VecD argsPositionOnCanvas) => Internals.ChangeController.RightMouseButtonUpInlet(argsPositionOnCanvas);
+    public void OnCanvasLeftMouseButtonUp() => Internals.ChangeController.LeftMouseButtonUpInlet();
     public void OnOpacitySliderDragStarted() => Internals.ChangeController.OpacitySliderDragStartedInlet();
     public void OnOpacitySliderDragged(float newValue) => Internals.ChangeController.OpacitySliderDraggedInlet(newValue);
     public void OnOpacitySliderDragEnded() => Internals.ChangeController.OpacitySliderDragEndedInlet();
     public void OnApplyTransform() => Internals.ChangeController.TransformAppliedInlet();
-    public void SettingsChanged(string name, object value) => Internals.ChangeController.SettingsChangedInlet(name, value);
-    public void PrimaryColorChanged(Color color) => Internals.ChangeController.PrimaryColorChangedInlet(color);
-    public void SecondaryColorChanged(Color color) => Internals.ChangeController.SecondaryColorChangedInlet(color);
     public void OnSymmetryDragStarted(SymmetryAxisDirection dir) => Internals.ChangeController.SymmetryDragStartedInlet(dir);
     public void OnSymmetryDragged(SymmetryAxisDragInfo info) => Internals.ChangeController.SymmetryDraggedInlet(info);
     public void OnSymmetryDragEnded(SymmetryAxisDirection dir) => Internals.ChangeController.SymmetryDragEndedInlet(dir);
-
-    public void QuickToolSwitchInlet() => Internals.ChangeController.QuickToolSwitchInlet();
 }

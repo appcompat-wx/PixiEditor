@@ -1,56 +1,24 @@
-﻿using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
-using Avalonia.Input;
+using System.Windows;
 
 namespace PixiEditor.Helpers;
 
 public class ColorHelper
 {
-    public const string PaletteColorDaoFormat = "PixiEditor.PaletteColor";
-
-    public static bool ParseAnyFormat(IDataObject data, [NotNullWhen(true)] out Drawie.Backend.Core.ColorsImpl.Color? result) => 
-        ParseAnyFormat(GetTextFromData(data), out result);
+    public static bool ParseAnyFormat(IDataObject data, [NotNullWhen(true)] out DrawingApi.Core.ColorsImpl.Color? result) => 
+        ParseAnyFormat(((DataObject)data).GetText().Trim(), out result);
     
-    public static bool ParseAnyFormatList(IDataObject data, [NotNullWhen(true)] out List<Drawie.Backend.Core.ColorsImpl.Color> result)
-    {
-        var text = GetTextFromData(data);
+    public static bool ParseAnyFormatList(IDataObject data, [NotNullWhen(true)] out List<DrawingApi.Core.ColorsImpl.Color> result) => 
+        ParseAnyFormatList(((DataObject)data).GetText().Trim(), out result);
 
-        if (string.IsNullOrEmpty(text))
-        {
-            result = new List<Drawie.Backend.Core.ColorsImpl.Color>();
-            return false;
-        }
-
-        return ParseAnyFormatList(text, out result);
-    }
-
-    private static string GetTextFromData(IDataObject data)
-    {
-        string text = "";
-        if (data.Contains(DataFormats.Text))
-        {
-            text = (data).GetText().Trim();
-        }
-        else
-        {
-            var formats = data.GetDataFormats().ToList();
-            if(formats.Count > 0)
-            {
-                text = (data).Get(formats[0]).ToString().Trim();
-            }
-        }
-
-        return text;
-    }
-
-    public static bool ParseAnyFormat(string value, [NotNullWhen(true)] out Drawie.Backend.Core.ColorsImpl.Color? result)
+    public static bool ParseAnyFormat(string value, [NotNullWhen(true)] out DrawingApi.Core.ColorsImpl.Color? result)
     {
         bool hex = Regex.IsMatch(value, "^#?([a-fA-F0-9]{8}|[a-fA-F0-9]{6}|[a-fA-F0-9]{3})$");
+
         if (hex)
         {
-            result = Drawie.Backend.Core.ColorsImpl.Color.Parse(value);
+            result = DrawingApi.Core.ColorsImpl.Color.Parse(value);
             return true;
         }
 
@@ -67,13 +35,13 @@ public class ColorHelper
         byte b = byte.Parse(match.Groups["b"].ValueSpan);
         byte a = match.Groups["a"].Success ? byte.Parse(match.Groups["a"].ValueSpan) : (byte)255;
 
-        result = new Drawie.Backend.Core.ColorsImpl.Color(r, g, b, a);
+        result = new DrawingApi.Core.ColorsImpl.Color(r, g, b, a);
         return true;
     }
     
-    public static bool ParseAnyFormatList(string value, [NotNullWhen(true)] out List<Drawie.Backend.Core.ColorsImpl.Color> result)
+    public static bool ParseAnyFormatList(string value, [NotNullWhen(true)] out List<DrawingApi.Core.ColorsImpl.Color> result)
     {
-        result = new List<Drawie.Backend.Core.ColorsImpl.Color>();
+        result = new List<DrawingApi.Core.ColorsImpl.Color>();
 
         // Regex patterns for hex and RGB(A) formats
         const string hexPattern = @"#?([a-fA-F0-9]{8}|[a-fA-F0-9]{6}|[a-fA-F0-9]{3})";
@@ -92,7 +60,7 @@ public class ColorHelper
         {
             if (Regex.IsMatch(match.Value, $"^{hexPattern}$"))
             {
-                result.Add(Drawie.Backend.Core.ColorsImpl.Color.Parse(match.Value));
+                result.Add(DrawingApi.Core.ColorsImpl.Color.Parse(match.Value));
             }
             else if (match.Groups["r"].Success && match.Groups["g"].Success && match.Groups["b"].Success)
             {
@@ -101,7 +69,7 @@ public class ColorHelper
                 byte b = byte.Parse(match.Groups["b"].ValueSpan);
                 byte a = match.Groups["a"].Success ? byte.Parse(match.Groups["a"].ValueSpan) : (byte)255;
 
-                result.Add(new Drawie.Backend.Core.ColorsImpl.Color(r, g, b, a));
+                result.Add(new DrawingApi.Core.ColorsImpl.Color(r, g, b, a));
             }
         }
 

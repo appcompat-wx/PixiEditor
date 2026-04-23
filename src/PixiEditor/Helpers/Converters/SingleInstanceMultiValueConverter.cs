@@ -1,11 +1,6 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
-using Avalonia.Data.Converters;
-using PixiEditor.UI.Common.Converters;
+﻿namespace PixiEditor.Helpers.Converters;
 
-namespace PixiEditor.Helpers.Converters;
-
-internal abstract class SingleInstanceMultiValueConverter<TThis> : MarkupConverter, IMultiValueConverter
+internal abstract class SingleInstanceMultiValueConverter<TThis> : MultiValueMarkupConverter
     where TThis : SingleInstanceMultiValueConverter<TThis>
 {
     private static SingleInstanceMultiValueConverter<TThis> instance;
@@ -19,6 +14,4 @@ internal abstract class SingleInstanceMultiValueConverter<TThis> : MarkupConvert
 
         return instance;
     }
-
-    public abstract object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture);
 }

@@ -1,13 +1,9 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-using System.Net;
+﻿using System.Net;
 using System.Net.Http;
-using System.Text.Json;
-using System.Threading.Tasks;
-using PixiEditor.Extensions.CommonApi.UserPreferences.Settings;
-using PixiEditor.Extensions.CommonApi.UserPreferences.Settings.PixiEditor;
-using PixiEditor.Helpers;
+using Newtonsoft.Json;
+using PixiEditor.Extensions.Common.UserPreferences;
 using PixiEditor.Platform;
+using PixiEditor.UpdateModule;
 
 namespace PixiEditor.Models.Services.NewsFeed;
 
@@ -16,11 +12,11 @@ internal class NewsProvider
     private const int MaxNewsCount = 20;
     private const string FeedUrl = "https://raw.githubusercontent.com/PixiEditor/news-feed/main/";
 
-    private List<int> _lastCheckedIds;
+    private List<int> _lastCheckedIds = new List<int>();
 
     public NewsProvider()
     {
-        _lastCheckedIds = PixiEditorSettings.StartupWindow.LastCheckedNewsIds.AsList();
+        _lastCheckedIds = IPreferences.Current.GetPreference(PreferencesConstants.LastCheckedNewsIds, new List<int>());
     }
 
     public async Task<List<News>?> FetchNewsAsync()
@@ -42,7 +38,7 @@ internal class NewsProvider
         if (response.StatusCode == HttpStatusCode.OK)
         {
             string content = await response.Content.ReadAsStringAsync();
-            var list = JsonSerializer.Deserialize<List<News>>(content, JsonOptions.CasesInsensitive);
+            var list = JsonConvert.DeserializeObject<List<News>>(content);
             output.AddRange(list);
         }
     }
@@ -62,6 +58,6 @@ internal class NewsProvider
             }
         }
 
-        PixiEditorSettings.StartupWindow.LastCheckedNewsIds.Value = _lastCheckedIds;
+        IPreferences.Current.UpdatePreference(PreferencesConstants.LastCheckedNewsIds, _lastCheckedIds);
     }
 }

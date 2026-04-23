@@ -1,5 +1,5 @@
 ﻿using System.Globalization;
-using PixiEditor.UI.Common.Converters;
+using System.Windows;
 
 namespace PixiEditor.Helpers.Converters;
 
@@ -11,13 +11,8 @@ internal class ThresholdVisibilityConverter
 
     public override object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        return Check((double)value);
-    }
-
-    public bool Check(double value)
-    {
         return CheckIfLess
-            ? value < Threshold
-            : value >= Threshold;
+            ? (double)value < Threshold ? Visibility.Visible : Visibility.Hidden
+            : (double)value >= Threshold ? Visibility.Visible : Visibility.Hidden;
     }
 }

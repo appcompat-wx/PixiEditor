@@ -34,8 +34,8 @@ internal partial class ShortcutProvider
     public static ShortcutProvider[] GetProviders() => new ShortcutProvider[]
     {
         #if DEBUG
-        Providers.ShortcutProvider.Debug,
+        Debug,
         #endif
-        Providers.ShortcutProvider.Aseprite
+        Aseprite
     };
 }

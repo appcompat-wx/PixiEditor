@@ -1,26 +1,19 @@
-﻿namespace PixiEditor.ViewModels;
+﻿using System.Windows;
+using System.Windows.Input;
+using PixiEditor.Helpers;
 
-public class ViewModelBase : PixiObservableObject
+namespace PixiEditor.ViewModels;
+
+internal class ViewModelBase : NotifyableObject
 {
-    public void AddPropertyChangedCallback(string propertyName, Action action)
+    protected void CloseButton(object parameter)
     {
-        if (action == null)
-        {
-            throw new ArgumentNullException(nameof(propertyName));
-        }
+        ((Window)parameter).Close();
+    }
 
-        if (string.IsNullOrWhiteSpace(propertyName))
-        {
-            PropertyChanged += (_, _) => action();
-            return;
-        }
-
-        PropertyChanged += (sender, e) =>
-        {
-            if (e.PropertyName == propertyName)
-            {
-                action();
-            }
-        };
+    protected void DragMove(object parameter)
+    {
+        Window popup = Application.Current.Windows.OfType<Window>().SingleOrDefault(x => x.IsActive);
+        if (Mouse.LeftButton == MouseButtonState.Pressed) popup.DragMove();
     }
 }

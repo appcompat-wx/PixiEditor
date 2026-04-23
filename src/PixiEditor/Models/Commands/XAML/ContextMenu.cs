@@ -1,33 +1,33 @@
-﻿using Avalonia;
-using Avalonia.Controls;
+﻿using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
 using PixiEditor.Helpers;
-using PixiEditor.Models.Commands.CommandContext;
-using PixiEditor.Models.Input;
+using PixiEditor.Models.DataHolders;
 
 namespace PixiEditor.Models.Commands.XAML;
 
-internal class ContextMenu : global::Avalonia.Controls.ContextMenu
+internal class ContextMenu : System.Windows.Controls.ContextMenu
 {
-    public static readonly StyledProperty<string> CommandNameProperty =
-        AvaloniaProperty.Register<Menu, string>(nameof(Command));
+    public static readonly DependencyProperty CommandNameProperty =
+        DependencyProperty.RegisterAttached(
+            "Command",
+            typeof(string),
+            typeof(ContextMenu),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, CommandChanged)
+        );
 
-    static ContextMenu()
+    public static string GetCommand(UIElement target) => (string)target.GetValue(CommandNameProperty);
+
+    public static void SetCommand(UIElement target, string value) => target.SetValue(CommandNameProperty, value);
+
+    public static void CommandChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        CommandNameProperty.Changed.Subscribe(CommandChanged);
-    }
-
-    public static string GetCommand(ContextMenu target) => (string)target.GetValue(CommandNameProperty);
-
-    public static void SetCommand(ContextMenu target, string value) => target.SetValue(CommandNameProperty, value);
-
-    public static void CommandChanged(AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is not string value || e.Sender is not MenuItem item)
+        if (e.NewValue is not string value || sender is not MenuItem item)
         {
             throw new InvalidOperationException($"{nameof(ContextMenu)}.Command only works for MenuItem's");
         }
 
-        if (Design.IsDesignMode)
+        if (DesignerProperties.GetIsInDesignMode(sender as DependencyObject))
         {
             HandleDesignMode(item, value);
             return;
@@ -35,13 +35,13 @@ internal class ContextMenu : global::Avalonia.Controls.ContextMenu
 
         var command = CommandController.Current.Commands[value];
 
-        item.Command = Command.GetICommand(command, new MenuSourceInfo(MenuType.ContextMenu), false);
-        item.Bind(MenuItem.InputGestureProperty, ShortcutBinding.GetBinding(command, null, true));
+        item.Command = Command.GetICommand(command, false);
+        item.SetBinding(MenuItem.InputGestureTextProperty, ShortcutBinding.GetBinding(command, null));
     }
 
     private static void HandleDesignMode(MenuItem item, string name)
     {
         var command = DesignCommandHelpers.GetCommandAttribute(name);
-        item.InputGesture = new KeyCombination(command.Key, command.Modifiers).ToKeyGesture();
+        item.InputGestureText = new KeyCombination(command.Key, command.Modifiers).ToString();
     }
 }

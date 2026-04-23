@@ -1,11 +1,9 @@
-﻿using PixiEditor.Extensions.CommonApi.Async;
-using PixiEditor.Extensions.CommonApi.Windowing;
-
-namespace PixiEditor.Extensions.Windowing;
+﻿namespace PixiEditor.Extensions.Windowing;
 
 public class PopupWindow : IPopupWindow
 {
-    public IPopupWindow UnderlyingWindow => _underlyingWindow;
+    public string UniqueId => _underlyingWindow.UniqueId;
+
     private IPopupWindow _underlyingWindow;
 
     public PopupWindow(IPopupWindow basicPopup)
@@ -22,7 +20,7 @@ public class PopupWindow : IPopupWindow
     public void Show() => _underlyingWindow.Show();
     public void Close() => _underlyingWindow.Close();
 
-    public AsyncCall<bool?> ShowDialog() => _underlyingWindow.ShowDialog();
+    public bool? ShowDialog() => _underlyingWindow.ShowDialog();
     public double Width
     {
         get => _underlyingWindow.Width;
@@ -32,17 +30,5 @@ public class PopupWindow : IPopupWindow
     {
         get => _underlyingWindow.Height;
         set => _underlyingWindow.Height = value;
-    }
-
-    public bool CanResize
-    {
-        get => _underlyingWindow.CanResize;
-        set => _underlyingWindow.CanResize = value;
-    }
-
-    public bool CanMinimize
-    {
-        get => _underlyingWindow.CanMinimize;
-        set => _underlyingWindow.CanMinimize = value;
     }
 }

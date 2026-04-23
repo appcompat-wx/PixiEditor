@@ -1,4 +1,4 @@
-﻿using PixiEditor.Models.Commands.Templates.Providers.Parsers;
+﻿using PixiEditor.Models.Commands.Templates.Parsers;
 
 namespace PixiEditor.Models.Commands.Templates;
 

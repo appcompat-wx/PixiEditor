@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "dgSpecHash": "/QRGXh+oPQg=",
+  "success": true,
+  "projectFilePath": "C:\\AppBuild\\PixiEditorDotNetCore\\src\\PixiEditor.DrawingApi.Skia\\PixiEditor.DrawingApi.Skia.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\appcompat\\.nuget\\packages\\skiasharp\\2.80.3\\skiasharp.2.80.3.nupkg.sha512",
+    "C:\\Users\\appcompat\\.nuget\\packages\\stylecop.analyzers\\1.1.118\\stylecop.analyzers.1.1.118.nupkg.sha512",
+    "C:\\Users\\appcompat\\.nuget\\packages\\system.buffers\\4.4.0\\system.buffers.4.4.0.nupkg.sha512",
+    "C:\\Users\\appcompat\\.nuget\\packages\\system.memory\\4.5.3\\system.memory.4.5.3.nupkg.sha512",
+    "C:\\Users\\appcompat\\.nuget\\packages\\system.numerics.vectors\\4.4.0\\system.numerics.vectors.4.4.0.nupkg.sha512",
+    "C:\\Users\\appcompat\\.nuget\\packages\\system.runtime.compilerservices.unsafe\\4.5.2\\system.runtime.compilerservices.unsafe.4.5.2.nupkg.sha512"
+  ],
+  "logs": [
+    {
+      "code": "NU1903",
+      "level": "Warning",
+      "message": "Package 'SkiaSharp' 2.80.3 has a known high severity vulnerability, https://github.com/advisories/GHSA-j7hp-h8jx-5ppr",
+      "projectPath": "C:\\AppBuild\\PixiEditorDotNetCore\\src\\PixiEditor.DrawingApi.Skia\\PixiEditor.DrawingApi.Skia.csproj",
+      "warningLevel": 1,
+      "filePath": "C:\\AppBuild\\PixiEditorDotNetCore\\src\\PixiEditor.DrawingApi.Skia\\PixiEditor.DrawingApi.Skia.csproj",
+      "libraryId": "SkiaSharp",
+      "targetGraphs": [
+        "netstandard2.1"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 ﻿using System.Globalization;
-using PixiEditor.UI.Common.Converters;
-using PixiEditor.UI.Common.Localization;
+using PixiEditor.Extensions.Common.Localization;
+using PixiEditor.Models.Localization;
 
 namespace PixiEditor.Helpers.Converters;
 
@@ -14,22 +14,17 @@ internal class BoolToValueConverter : MarkupConverter
     {
         if (value is bool and true)
         {
-            return GetValue(TrueValue, targetType);
+            return GetValue(TrueValue);
         }
 
-        return GetValue(FalseValue, targetType);
+        return GetValue(FalseValue);
     }
 
-    private object GetValue(object value, Type targetType)
+    private object GetValue(object value)
     {
         if (value is string s && s.StartsWith("localized:"))
         {
             return new LocalizedString(s.Split("localized:")[1]);
-        }
-
-        if (value is string enumString && targetType.IsEnum)
-        {
-            return Enum.Parse(targetType, enumString);
         }
 
         return value;

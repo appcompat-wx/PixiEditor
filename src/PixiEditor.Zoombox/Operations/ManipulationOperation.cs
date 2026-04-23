@@ -2,8 +2,7 @@
 using System.Linq;
 using System.Windows.Input;
 using ChunkyImageLib.DataHolders;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace PixiEditor.Zoombox.Operations;
 
@@ -23,13 +22,12 @@ internal class ManipulationOperation
 
     public void Start()
     {
-        updatedAngle = owner.AngleRadians;
-        initialAngle = owner.AngleRadians;
-        rotationProcess = new LockingRotationProcess(owner.AngleRadians);
+        updatedAngle = owner.Angle;
+        initialAngle = owner.Angle;
+        rotationProcess = new LockingRotationProcess(owner.Angle);
     }
 
-    //TODO: Implement this
-    /*public void Update(ManipulationDeltaEventArgs args)
+    public void Update(ManipulationDeltaEventArgs args)
     {
         args.Handled = true;
         double thresholdFactor = 1;
@@ -46,7 +44,7 @@ internal class ManipulationOperation
         if (owner.FlipX ^ owner.FlipY)
             deltaAngle = -deltaAngle;
         Manipulate(args.DeltaManipulation.Scale.X, screenTranslation, screenOrigin, deltaAngle, thresholdFactor);
-    }*/
+    }
 
     private void Manipulate(double deltaScale, VecD screenTranslation, VecD screenOrigin, double rotation, double thresholdFactor)
     {
@@ -59,15 +57,13 @@ internal class ManipulationOperation
         double newAngle = startedRotating ? rotationProcess!.UpdateRotation(updatedAngle) : initialAngle;
 
         VecD originalPos = owner.ToZoomboxSpace(screenOrigin);
-        owner.AngleRadians = newAngle;
+        owner.Angle = newAngle;
         owner.Scale = newScale;
         VecD newPos = owner.ToZoomboxSpace(screenOrigin);
         VecD centerTranslation = originalPos - newPos;
         owner.Center += centerTranslation;
-        //owner.Pan += centerTranslation;
 
         VecD translatedZoomboxPos = owner.ToZoomboxSpace(screenOrigin + screenTranslation);
         owner.Center -= translatedZoomboxPos - originalPos;
-        owner.Pan -= translatedZoomboxPos - originalPos;
     }
 }

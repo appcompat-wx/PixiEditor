@@ -1,9 +1,8 @@
-﻿using Avalonia.Input;
+﻿using System.Windows.Input;
 using PixiEditor.Models.Commands;
-using PixiEditor.Models.Commands.CommandContext;
 using PixiEditor.Models.Commands.Commands;
-using PixiEditor.Models.Handlers;
-using PixiEditor.Models.Input;
+using PixiEditor.Models.DataHolders;
+using PixiEditor.ViewModels.SubViewModels.Tools;
 
 namespace PixiEditor.Models.Controllers;
 
@@ -15,7 +14,7 @@ internal class ShortcutController
 
     public IEnumerable<Command> LastCommands { get; private set; }
 
-    public Type? ActiveContext { get; private set; }
+    public Dictionary<KeyCombination, ToolViewModel> TransientShortcuts { get; set; } = new();
 
     public static void BlockShortcutExecution(string blocker)
     {
@@ -34,56 +33,35 @@ internal class ShortcutController
         _shortcutExecutionBlockers.Clear();
     }
 
-    public KeyCombination? GetToolShortcut<T>()
+    public KeyCombination GetToolShortcut<T>()
     {
         return GetToolShortcut(typeof(T));
     }
 
-    public KeyCombination? GetToolShortcut(Type type)
+    public KeyCombination GetToolShortcut(Type type)
     {
-        return CommandController.Current.Commands.FirstOrDefault(x => x is Command.ToolCommand tool && tool.ToolType == type)?.Shortcut;
+        return CommandController.Current.Commands.First(x => x is Command.ToolCommand tool && tool.ToolType == type).Shortcut;
     }
 
-    public KeyCombination? GetToolShortcut(IToolHandler tool)
-    {
-        return CommandController.Current.Commands.FirstOrDefault(x => x is Command.ToolCommand toolCmd && tool == toolCmd.Handler)?.Shortcut;
-    }
-
-    public void KeyPressed(bool isRepeat, Key key, KeyModifiers modifiers)
+    public void KeyPressed(Key key, ModifierKeys modifiers)
     {
         KeyCombination shortcut = new(key, modifiers);
 
-        if (ShortcutExecutionBlocked)
+        if (!ShortcutExecutionBlocked)
         {
-            return;
-        }
+            var commands = CommandController.Current.Commands[shortcut];
 
-        var commands = CommandController.Current.Commands[shortcut].Where(x => x.ShortcutContexts is null || x.ShortcutContexts.Contains(ActiveContext)).ToList();
+            if (!commands.Any())
+            {
+                return;
+            }
 
-        if (!commands.Any())
-        {
-            return;
-        }
+            LastCommands = commands;
 
-        LastCommands = commands;
-
-        var context = ShortcutSourceInfo.GetContext(shortcut, isRepeat);
-        foreach (var command in commands)
-        {
-            command.Execute(context, false);
-        }
-    }
-
-    public void OverwriteContext(Type getType)
-    {
-        ActiveContext = getType;
-    }
-    
-    public void ClearContext(Type clearFrom)
-    {
-        if (ActiveContext == clearFrom)
-        {
-            ActiveContext = null;
+            foreach (var command in CommandController.Current.Commands[shortcut])
+            {
+                command.Execute();
+            }
         }
     }
 }

@@ -1,5 +1,4 @@
-﻿using System.Linq;
-using Avalonia.Markup.Xaml;
+﻿using System.Windows.Markup;
 
 namespace PixiEditor.ViewModels;
 
@@ -11,6 +10,6 @@ internal class ToolVM : MarkupExtension
 
     public override object ProvideValue(IServiceProvider serviceProvider)
     {
-        return (ViewModelMain.Current?.ToolsSubViewModel.ActiveToolSet?.Tools).FirstOrDefault(tool => tool.GetType().Name == TypeName);
+        return ViewModelMain.Current?.ToolsSubViewModel.ToolSet?.Where(tool => tool.GetType().Name == TypeName).FirstOrDefault();
     }
 }

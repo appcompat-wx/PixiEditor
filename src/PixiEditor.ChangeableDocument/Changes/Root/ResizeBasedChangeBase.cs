@@ -1,8 +1,5 @@
-﻿using PixiEditor.ChangeableDocument.Changeables.Graph.Nodes;
-using PixiEditor.ChangeableDocument.ChangeInfos.Root;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Changeables.Graph.Interfaces;
+﻿using PixiEditor.ChangeableDocument.ChangeInfos.Root;
+using PixiEditor.DrawingApi.Core.Numerics;
 
 namespace PixiEditor.ChangeableDocument.Changes.Root;
 
@@ -11,15 +8,9 @@ internal abstract class ResizeBasedChangeBase : Change
     protected VecI _originalSize;
     protected double _originalHorAxisY;
     protected double _originalVerAxisX;
-    protected Dictionary<Guid, List<CommittedChunkStorage>> deletedChunks = new();
-    protected Dictionary<Guid, List<CommittedChunkStorage>> deletedMaskChunks = new();
+    protected Dictionary<Guid, CommittedChunkStorage> deletedChunks = new();
+    protected Dictionary<Guid, CommittedChunkStorage> deletedMaskChunks = new();
     
-    protected Dictionary<Guid, Matrix3X3> originalTransformations = new();
-
-    public ResizeBasedChangeBase()
-    {
-    }
-
     public override bool InitializeAndValidate(Document target)
     {
         _originalSize = target.Size;
@@ -27,52 +18,37 @@ internal abstract class ResizeBasedChangeBase : Change
         _originalVerAxisX = target.VerticalSymmetryAxisX;
         return true;
     }
-
+    
     /// <summary>
     /// Notice: this commits image changes, you won't have a chance to revert or set ignoreInUndo to true
     /// </summary>
-    protected virtual void Resize(ChunkyImage img, Guid memberGuid, VecI size, VecI offset,
-        Dictionary<Guid, List<CommittedChunkStorage>> deletedChunksDict)
+    protected virtual void Resize(ChunkyImage img, Guid memberGuid, VecI size, VecI offset, Dictionary<Guid, CommittedChunkStorage> deletedChunksDict)
     {
         img.EnqueueResize(size);
         img.EnqueueClear();
-        img.EnqueueDrawCommitedChunkyImage(offset, img);
-        
-        if (!deletedChunksDict.ContainsKey(memberGuid))
-            deletedChunksDict.Add(memberGuid, new());
+        img.EnqueueDrawChunkyImage(offset, img);
 
-        deletedChunksDict[memberGuid].Add(new CommittedChunkStorage(img, img.FindAffectedArea().Chunks));
+        deletedChunksDict.Add(memberGuid, new CommittedChunkStorage(img, img.FindAffectedArea().Chunks));
         img.CommitChanges();
     }
-
+    
     public override OneOf<None, IChangeInfo, List<IChangeInfo>> Revert(Document target)
     {
         target.Size = _originalSize;
         target.ForEveryMember((member) =>
         {
-            if (member is ImageLayerNode layer)
+            if (member is Layer layer)
             {
-                layer.ForEveryFrame((img, id) =>
-                {
-                    img.EnqueueResize(_originalSize);
-                    foreach (var stored in deletedChunks[id])
-                        stored.ApplyChunksToImage(img);
-                    img.CommitChanges();
-                });
+                layer.LayerImage.EnqueueResize(_originalSize);
+                deletedChunks[layer.GuidValue].ApplyChunksToImage(layer.LayerImage);
+                layer.LayerImage.CommitChanges();
             }
-            else if (member is ITransformableObject transformableObject)
-            {
-                if (originalTransformations.TryGetValue(member.Id, out var transformation))
-                {
-                    transformableObject.TransformationMatrix = transformation;
-                }
-            }
-
-            if (member.EmbeddedMask is null)
+            
+            if (member.Mask is null)
                 return;
-            member.EmbeddedMask.EnqueueResize(_originalSize);
-            deletedMaskChunks[member.Id][0].ApplyChunksToImage(member.EmbeddedMask);
-            member.EmbeddedMask.CommitChanges();
+            member.Mask.EnqueueResize(_originalSize);
+            deletedMaskChunks[member.GuidValue].ApplyChunksToImage(member.Mask);
+            member.Mask.CommitChanges();
         });
 
         target.HorizontalSymmetryAxisY = _originalHorAxisY;
@@ -82,29 +58,18 @@ internal abstract class ResizeBasedChangeBase : Change
 
         return new Size_ChangeInfo(_originalSize, _originalVerAxisX, _originalHorAxisY);
     }
-
+    
     private void DisposeDeletedChunks()
     {
         foreach (var stored in deletedChunks)
-        {
-            foreach (var storage in stored.Value)
-            {
-                storage.Dispose();
-            }
-
-        }
+            stored.Value.Dispose();
         deletedChunks = new();
 
         foreach (var stored in deletedMaskChunks)
-        {
-            foreach (var storage in stored.Value)
-            {
-                storage.Dispose();
-            }
-        }
+            stored.Value.Dispose();
         deletedMaskChunks = new();
     }
-
+    
     public override void Dispose()
     {
         DisposeDeletedChunks();

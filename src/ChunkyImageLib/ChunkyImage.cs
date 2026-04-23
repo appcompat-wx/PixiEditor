@@ -1,22 +1,14 @@
 ﻿using System.ComponentModel.DataAnnotations;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using ChunkyImageLib.DataHolders;
 using ChunkyImageLib.Operations;
 using OneOf;
 using OneOf.Types;
-using PixiEditor.Common;
-using Drawie.Backend.Core;
-using Drawie.Backend.Core.Bridge;
-using Drawie.Backend.Core.ColorsImpl;
-using Drawie.Backend.Core.ColorsImpl.Paintables;
-using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Shaders;
-using Drawie.Backend.Core.Surfaces;
-using Drawie.Backend.Core.Surfaces.ImageData;
-using Drawie.Backend.Core.Surfaces.PaintImpl;
-using Drawie.Backend.Core.Vector;
-using Drawie.Numerics;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface;
+using PixiEditor.DrawingApi.Core.Surface.PaintImpl;
+using PixiEditor.DrawingApi.Core.Surface.Vector;
 
 [assembly: InternalsVisibleTo("ChunkyImageLibTest")]
 
@@ -47,7 +39,7 @@ namespace ChunkyImageLib;
 ///     - Any other blend mode: the latest chunks contain only the things drawn by the queued operations.
 ///         They need to be drawn over the committed chunks to obtain the final image. In this case, operations won't have access to the existing pixels. 
 /// </summary>
-public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICacheable
+public class ChunkyImage : IReadOnlyChunkyImage, IDisposable
 {
     private struct LatestChunkData
     {
@@ -65,25 +57,13 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     private readonly object lockObject = new();
     private int commitCounter = 0;
 
-    private RectI cachedPreciseCommitedBounds = RectI.Empty;
-    private RectI cachedPreciseLatestBounds = RectI.Empty;
-    private int lastCommitedBoundsCacheHash = -1;
-    private int lastLatestBoundsCacheHash = -1;
-
     public const int FullChunkSize = ChunkPool.FullChunkSize;
     private static Paint ClippingPaint { get; } = new Paint() { BlendMode = BlendMode.DstIn };
     private static Paint InverseClippingPaint { get; } = new Paint() { BlendMode = BlendMode.DstOut };
     private static Paint ReplacingPaint { get; } = new Paint() { BlendMode = BlendMode.Src };
-
-    private static Paint SmoothReplacingPaint { get; } =
-        new Paint() { BlendMode = BlendMode.Src, FilterQuality = FilterQuality.Medium };
-
+    private static Paint SmoothReplacingPaint { get; } = new Paint() { BlendMode = BlendMode.Src, FilterQuality = FilterQuality.Medium };
     private static Paint AddingPaint { get; } = new Paint() { BlendMode = BlendMode.Plus };
     private readonly Paint blendModePaint = new Paint() { BlendMode = BlendMode.Src };
-
-    public ColorSpace ProcessingColorSpace { get; }
-
-    public int CommitCounter => commitCounter;
 
     public VecI CommittedSize { get; private set; }
     public VecI LatestSize { get; private set; }
@@ -97,8 +77,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
     }
 
-    public double? HorizontalSymmetry => horizontalSymmetryAxis;
-    public double? VerticalSymmetry => verticalSymmetryAxis;
     private readonly List<(IOperation operation, AffectedArea affectedArea)> queuedOperations = new();
     private readonly List<ChunkyImage> activeClips = new();
     private BlendMode blendMode = BlendMode.Src;
@@ -106,8 +84,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     private VectorPath? clippingPath;
     private double? horizontalSymmetryAxis = null;
     private double? verticalSymmetryAxis = null;
-
-    private int operationCounter = 0;
 
     private readonly Dictionary<ChunkResolution, Dictionary<VecI, Chunk>> committedChunks;
     private readonly Dictionary<ChunkResolution, Dictionary<VecI, Chunk>> latestChunks;
@@ -117,26 +93,27 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     {
         CommittedSize = size;
         LatestSize = size;
-        committedChunks = CreateChunkResolutionDictionary<Chunk>();
-        latestChunks = CreateChunkResolutionDictionary<Chunk>();
-        latestChunksData = CreateChunkResolutionDictionary<LatestChunkData>();
-
-        ProcessingColorSpace = ColorSpace.CreateSrgb();
-    }
-
-    private static Dictionary<ChunkResolution, Dictionary<VecI, T>> CreateChunkResolutionDictionary<T>() =>
-        new()
+        committedChunks = new()
         {
-            [ChunkResolution.Full] = new Dictionary<VecI, T>(),
-            [ChunkResolution.Half] = new Dictionary<VecI, T>(),
-            [ChunkResolution.Quarter] = new Dictionary<VecI, T>(),
-            [ChunkResolution.Eighth] = new Dictionary<VecI, T>(),
+            [ChunkResolution.Full] = new(),
+            [ChunkResolution.Half] = new(),
+            [ChunkResolution.Quarter] = new(),
+            [ChunkResolution.Eighth] = new(),
         };
-
-    public ChunkyImage(Surface image) : this(image.Size)
-    {
-        EnqueueDrawImage(VecI.Zero, image);
-        CommitChanges();
+        latestChunks = new()
+        {
+            [ChunkResolution.Full] = new(),
+            [ChunkResolution.Half] = new(),
+            [ChunkResolution.Quarter] = new(),
+            [ChunkResolution.Eighth] = new(),
+        };
+        latestChunksData = new()
+        {
+            [ChunkResolution.Full] = new(),
+            [ChunkResolution.Half] = new(),
+            [ChunkResolution.Quarter] = new(),
+            [ChunkResolution.Eighth] = new(),
+        };
     }
 
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
@@ -146,13 +123,12 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             RectI? rect = null;
-            foreach (var pos in committedChunks[ChunkResolution.Full].Keys)
+            foreach (var (pos, _) in committedChunks[ChunkResolution.Full])
             {
                 RectI chunkBounds = new RectI(pos * FullChunkSize, new VecI(FullChunkSize));
                 rect ??= chunkBounds;
                 rect = rect.Value.Union(chunkBounds);
             }
-
             foreach (var operation in queuedOperations)
             {
                 foreach (var pos in operation.affectedArea.Chunks)
@@ -162,7 +138,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                     rect = rect.Value.Union(chunkBounds);
                 }
             }
-
             return rect;
         }
     }
@@ -174,13 +149,12 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             RectI? rect = null;
-            foreach (var pos in committedChunks[ChunkResolution.Full].Keys)
+            foreach (var (pos, _) in committedChunks[ChunkResolution.Full])
             {
                 RectI chunkBounds = new RectI(pos * FullChunkSize, new VecI(FullChunkSize));
                 rect ??= chunkBounds;
                 rect = rect.Value.Union(chunkBounds);
             }
-
             return rect;
         }
     }
@@ -189,30 +163,22 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     /// Finds the precise bounds in <paramref name="suggestedResolution"/>. If there are no chunks rendered for that resolution, full res chunks are used instead.
     /// </summary>
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public RectI? FindTightCommittedBounds(ChunkResolution suggestedResolution = ChunkResolution.Full,
-        bool fallbackToChunkAligned = false)
+    public RectI? FindTightCommittedBounds(ChunkResolution suggestedResolution = ChunkResolution.Full)
     {
         lock (lockObject)
         {
             ThrowIfDisposed();
-
-            if (lastCommitedBoundsCacheHash == GetCacheHash())
-            {
-                return cachedPreciseCommitedBounds;
-            }
 
             var chunkSize = suggestedResolution.PixelSize();
             var multiplier = suggestedResolution.Multiplier();
             RectI scaledCommittedSize = (RectI)(new RectD(VecI.Zero, CommittedSize * multiplier)).RoundOutwards();
 
             RectI? preciseBounds = null;
-
             foreach (var (chunkPos, fullResChunk) in committedChunks[ChunkResolution.Full])
             {
                 if (committedChunks[suggestedResolution].TryGetValue(chunkPos, out Chunk? requestedResChunk))
                 {
-                    RectI visibleArea = new RectI(chunkPos * chunkSize, new VecI(chunkSize))
-                        .Intersect(scaledCommittedSize).Translate(-chunkPos * chunkSize);
+                    RectI visibleArea = new RectI(chunkPos * chunkSize, new VecI(chunkSize)).Intersect(scaledCommittedSize).Translate(-chunkPos * chunkSize);
 
                     RectI? chunkPreciseBounds = requestedResChunk.FindPreciseBounds(visibleArea);
                     if (chunkPreciseBounds is null)
@@ -224,142 +190,19 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                 }
                 else
                 {
-                    if (fallbackToChunkAligned)
-                    {
-                        return FindChunkAlignedCommittedBounds();
-                    }
-
-                    RectI visibleArea = new RectI(chunkPos * FullChunkSize, new VecI(FullChunkSize))
-                        .Intersect(new RectI(VecI.Zero, CommittedSize)).Translate(-chunkPos * FullChunkSize);
+                    RectI visibleArea = new RectI(chunkPos * FullChunkSize, new VecI(FullChunkSize)).Intersect(new RectI(VecI.Zero, CommittedSize)).Translate(-chunkPos * FullChunkSize);
 
                     RectI? chunkPreciseBounds = fullResChunk.FindPreciseBounds(visibleArea);
                     if (chunkPreciseBounds is null)
                         continue;
-                    RectI globalChunkBounds = (RectI)chunkPreciseBounds.Value.Scale(multiplier)
-                        .Offset(chunkPos * chunkSize).RoundOutwards();
+                    RectI globalChunkBounds = (RectI)chunkPreciseBounds.Value.Scale(multiplier).Offset(chunkPos * chunkSize).RoundOutwards();
 
                     preciseBounds ??= globalChunkBounds;
                     preciseBounds = preciseBounds.Value.Union(globalChunkBounds);
                 }
             }
-
             preciseBounds = (RectI?)preciseBounds?.Scale(suggestedResolution.InvertedMultiplier()).RoundOutwards();
             preciseBounds = preciseBounds?.Intersect(new RectI(preciseBounds.Value.Pos, CommittedSize));
-
-            cachedPreciseCommitedBounds = preciseBounds.GetValueOrDefault();
-            lastCommitedBoundsCacheHash = GetCacheHash();
-
-            return preciseBounds;
-        }
-    }
-
-    public RectI? FindTightLatestBounds(ChunkResolution suggestedResolution = ChunkResolution.Full,
-        bool fallbackToChunkAligned = false)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-
-            if (queuedOperations.Count == 0)
-            {
-                return FindTightCommittedBounds(suggestedResolution, fallbackToChunkAligned);
-            }
-
-            if (lastLatestBoundsCacheHash == GetCacheHash())
-            {
-                return cachedPreciseLatestBounds;
-            }
-
-            var chunkSize = suggestedResolution.PixelSize();
-            var multiplier = suggestedResolution.Multiplier();
-            RectI scaledLatestSize = (RectI)(new RectD(VecI.Zero, LatestSize * multiplier)).RoundOutwards();
-
-            RectI? preciseBounds = null;
-
-            var possibleChunks = new HashSet<VecI>();
-            foreach (var pos in committedChunks[ChunkResolution.Full].Keys)
-                possibleChunks.Add(pos);
-
-            foreach (var pos in latestChunks[ChunkResolution.Full].Keys)
-                possibleChunks.Add(pos);
-
-            foreach (var chunkPos in possibleChunks)
-            {
-                var committedChunk = GetCommittedChunk(chunkPos, suggestedResolution);
-                var latestChunk = GetLatestChunk(chunkPos, suggestedResolution);
-
-                Chunk? chunk;
-                bool isTempChunk = false;
-
-                if (latestChunk != null && committedChunk != null)
-                {
-                    // both exist, need to merge
-                    var tempChunk = Chunk.Create(ProcessingColorSpace, suggestedResolution);
-                    tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(committedChunk.Surface.DrawingSurface, 0, 0,
-                        ReplacingPaint);
-                    blendModePaint.BlendMode = blendMode;
-                    tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(latestChunk.Surface.DrawingSurface, 0, 0,
-                        blendModePaint);
-                    if (lockTransparency)
-                        OperationHelper.ClampAlpha(tempChunk.Surface,
-                            committedChunk.Surface);
-                    chunk = tempChunk;
-                    isTempChunk = true;
-                }
-                else if (latestChunk != null)
-                {
-                    chunk = latestChunk;
-                }
-                else
-                {
-                    chunk = committedChunk;
-                }
-
-
-                if (chunk != null)
-                {
-                    RectI visibleArea = new RectI(chunkPos * chunkSize, new VecI(chunkSize))
-                        .Intersect(scaledLatestSize).Translate(-chunkPos * chunkSize);
-
-                    RectI? chunkPreciseBounds = chunk.FindPreciseBounds(visibleArea);
-                    if (chunkPreciseBounds is null)
-                        continue;
-                    RectI globalChunkBounds = chunkPreciseBounds.Value.Offset(chunkPos * chunkSize);
-
-                    preciseBounds ??= globalChunkBounds;
-                    preciseBounds = preciseBounds.Value.Union(globalChunkBounds);
-
-                    if (isTempChunk)
-                    {
-                        chunk.Dispose();
-                    }
-                }
-                else
-                {
-                    if (fallbackToChunkAligned)
-                    {
-                        return FindChunkAlignedMostUpToDateBounds();
-                    }
-
-                    RectI visibleArea = new RectI(chunkPos * FullChunkSize, new VecI(FullChunkSize))
-                        .Intersect(new RectI(VecI.Zero, LatestSize)).Translate(-chunkPos * FullChunkSize);
-
-                    RectI? chunkPreciseBounds = chunk.FindPreciseBounds(visibleArea);
-                    if (chunkPreciseBounds is null)
-                        continue;
-                    RectI globalChunkBounds = (RectI)chunkPreciseBounds.Value.Scale(multiplier)
-                        .Offset(chunkPos * chunkSize).RoundOutwards();
-
-                    preciseBounds ??= globalChunkBounds;
-                    preciseBounds = preciseBounds.Value.Union(globalChunkBounds);
-                }
-            }
-
-            preciseBounds = (RectI?)preciseBounds?.Scale(suggestedResolution.InvertedMultiplier()).RoundOutwards();
-            preciseBounds = preciseBounds?.Intersect(new RectI(preciseBounds.Value.Pos, LatestSize));
-
-            cachedPreciseLatestBounds = preciseBounds.GetValueOrDefault();
-            lastLatestBoundsCacheHash = GetCacheHash();
 
             return preciseBounds;
         }
@@ -378,32 +221,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                 var image = GetCommittedChunk(chunk, ChunkResolution.Full);
                 if (image is null)
                     continue;
-                output.EnqueueDrawTexture(chunk * FullChunkSize, image.Surface);
-            }
-
-            output.CommitChanges();
-            return output;
-        }
-    }
-
-    public ChunkyImage CloneFromLatest()
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            ChunkyImage output = new(LatestSize);
-            var chunks = FindAllChunks();
-            foreach (var chunk in chunks)
-            {
-                var image = GetLatestChunk(chunk, ChunkResolution.Full);
-                if (image is null)
-                {
-                    image = GetCommittedChunk(chunk, ChunkResolution.Full);
-                    if (image is null)
-                        continue;
-                }
-
-                output.EnqueueDrawTexture(chunk * FullChunkSize, image.Surface);
+                output.EnqueueDrawImage(chunk * FullChunkSize, image.Surface);
             }
 
             output.CommitChanges();
@@ -422,23 +240,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             return MaybeGetCommittedChunk(chunkPos, ChunkResolution.Full) switch
             {
                 null => Colors.Transparent,
-                var chunk => chunk.Surface.GetSrgbPixel(posInChunk)
-            };
-        }
-    }
-
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public Color GetCommittedPixelRaw(VecI posOnImage)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            var chunkPos = OperationHelper.GetChunkPos(posOnImage, FullChunkSize);
-            var posInChunk = posOnImage - chunkPos * FullChunkSize;
-            return MaybeGetCommittedChunk(chunkPos, ChunkResolution.Full) switch
-            {
-                null => Colors.Transparent,
-                var chunk => chunk.Surface.GetRawPixel(posInChunk)
+                var chunk => chunk.Surface.GetSRGBPixel(posInChunk)
             };
         }
     }
@@ -459,7 +261,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                 return committedChunk switch
                 {
                     null => Colors.Transparent,
-                    _ => committedChunk.Surface.GetSrgbPixel(posInChunk)
+                    _ => committedChunk.Surface.GetSRGBPixel(posInChunk)
                 };
             }
 
@@ -470,29 +272,28 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                 return latestChunk switch
                 {
                     null => Colors.Transparent,
-                    _ => latestChunk.Surface.GetSrgbPixel(posInChunk)
+                    _ => latestChunk.Surface.GetSRGBPixel(posInChunk)
                 };
             }
 
             // something is queued, blend mode is not Src so we have to do merging
             {
-                using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
                 Chunk? committedChunk = MaybeGetCommittedChunk(chunkPos, ChunkResolution.Full);
                 Chunk? latestChunk = GetLatestChunk(chunkPos, ChunkResolution.Full);
-                Color committedColor = committedChunk is null
-                    ? Colors.Transparent
-                    : committedChunk.Surface.GetSrgbPixel(posInChunk);
-                Color latestColor = latestChunk is null
-                    ? Colors.Transparent
-                    : latestChunk.Surface.GetSrgbPixel(posInChunk);
+                Color committedColor = committedChunk is null ?
+                    Colors.Transparent :
+                    committedChunk.Surface.GetSRGBPixel(posInChunk);
+                Color latestColor = latestChunk is null ?
+                    Colors.Transparent :
+                    latestChunk.Surface.GetSRGBPixel(posInChunk);
                 // using a whole chunk just to draw 1 pixel is kinda dumb,
                 // but this should be faster than any approach that requires allocations
-                using Chunk tempChunk = Chunk.Create(ProcessingColorSpace, ChunkResolution.Eighth);
+                using Chunk tempChunk = Chunk.Create(ChunkResolution.Eighth);
                 using Paint committedPaint = new Paint() { Color = committedColor, BlendMode = BlendMode.Src };
                 using Paint latestPaint = new Paint() { Color = latestColor, BlendMode = this.blendMode };
-                tempChunk.Surface.DrawingSurface.Canvas.DrawRect(new RectD(VecI.Zero, new VecD(1)), committedPaint);
-                tempChunk.Surface.DrawingSurface.Canvas.DrawRect(new RectD(VecI.Zero, new VecI(1)), latestPaint);
-                return tempChunk.Surface.GetSrgbPixel(VecI.Zero);
+                tempChunk.Surface.DrawingSurface.Canvas.DrawPixel(VecI.Zero, committedPaint);
+                tempChunk.Surface.DrawingSurface.Canvas.DrawPixel(VecI.Zero, latestPaint);
+                return tempChunk.Surface.GetSRGBPixel(VecI.Zero);
             }
         }
     }
@@ -501,8 +302,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     /// True if the chunk existed and was drawn, otherwise false
     /// </returns>
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public bool DrawMostUpToDateChunkOn(VecI chunkPos, ChunkResolution resolution, Canvas surface, VecD pos,
-        Paint? paint = null, SamplingOptions? samplingOptions = null)
+    public bool DrawMostUpToDateChunkOn(VecI chunkPos, ChunkResolution resolution, DrawingSurface surface, VecI pos, Paint? paint = null)
     {
         lock (lockObject)
         {
@@ -523,82 +323,11 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             var committedChunk = GetCommittedChunk(chunkPos, resolution);
 
             // draw committed directly
-            if (latestChunk.IsT0 || latestChunk.IsT1 && committedChunk is not null && !BlendModeNeedsSource())
+            if (latestChunk.IsT0 || latestChunk.IsT1 && committedChunk is not null && blendMode != BlendMode.Src)
             {
                 if (committedChunk is null)
                     return false;
-                committedChunk.DrawChunkOn(surface, pos, paint, samplingOptions);
-                return true;
-            }
-
-            // no need to combine with committed, draw directly
-            if (blendMode == BlendMode.Src || committedChunk is null)
-            {
-                // Likely DstOut check is not exhaustive. Add more if needed
-                if (latestChunk.IsT2 && blendMode != BlendMode.DstOut)
-                {
-                    latestChunk.AsT2.DrawChunkOn(surface, pos, paint, samplingOptions);
-                    return true;
-                }
-
-                return false;
-            }
-
-            using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
-            // combine with committed and then draw
-            using var tempChunk = Chunk.Create(ProcessingColorSpace, resolution);
-            tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(committedChunk.Surface.DrawingSurface, 0, 0,
-                ReplacingPaint);
-            blendModePaint.BlendMode = blendMode;
-            tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(latestChunk.AsT2.Surface.DrawingSurface, 0, 0,
-                blendModePaint);
-            if (lockTransparency)
-                OperationHelper.ClampAlpha(tempChunk.Surface, committedChunk.Surface);
-            tempChunk.DrawChunkOn(surface, pos, paint, samplingOptions);
-
-            return true;
-        }
-    }
-
-    private bool BlendModeNeedsSource()
-    {
-        return blendMode is BlendMode.DstIn or BlendMode.DstOut;
-    }
-
-    public bool DrawCachedMostUpToDateChunkOn(VecI chunkPos, ChunkResolution resolution, Canvas surface,
-        VecD pos,
-        Paint? paint = null, SamplingOptions? sampling = null)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            OneOf<None, EmptyChunk, Chunk> latestChunk;
-            {
-                var chunk = MaybeGetLatestChunk(chunkPos, resolution);
-                if (latestChunksData[resolution].TryGetValue(chunkPos, out var chunkData) && chunkData.IsDeleted)
-                {
-                    latestChunk = new EmptyChunk();
-                }
-                else
-                {
-                    if (chunk is null && queuedOperations.Count > 0 && resolution != ChunkResolution.Full &&
-                        MaybeGetLatestChunk(chunkPos, ChunkResolution.Full) != null)
-                    {
-                        chunk = GetLatestChunk(chunkPos, resolution);
-                    }
-
-                    latestChunk = chunk is null ? new None() : chunk;
-                }
-            }
-
-            var committedChunk = GetCommittedChunk(chunkPos, resolution);
-
-            // draw committed directly
-            if (latestChunk.IsT0 || latestChunk.IsT1 && committedChunk is not null && !BlendModeNeedsSource())
-            {
-                if (committedChunk is null)
-                    return false;
-                committedChunk.DrawChunkOn(surface, pos, paint, sampling);
+                committedChunk.DrawOnSurface(surface, pos, paint);
                 return true;
             }
 
@@ -607,36 +336,21 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             {
                 if (latestChunk.IsT2)
                 {
-                    var originalBlendMode = paint?.BlendMode ?? BlendMode.SrcOver;
-                    if (paint != null && BlendModeNeedsSource())
-                    {
-                        paint.BlendMode = blendMode;
-                    }
-
-                    latestChunk.AsT2.DrawChunkOn(surface, pos, paint, sampling);
-                    if (paint != null)
-                    {
-                        paint.BlendMode = originalBlendMode;
-                    }
-
+                    latestChunk.AsT2.DrawOnSurface(surface, pos, paint);
                     return true;
                 }
 
                 return false;
             }
 
-            using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
-
             // combine with committed and then draw
-            using var tempChunk = Chunk.Create(ProcessingColorSpace, resolution);
-            tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(committedChunk.Surface.DrawingSurface, 0, 0,
-                ReplacingPaint);
+            using var tempChunk = Chunk.Create(resolution);
+            tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(committedChunk.Surface.DrawingSurface, 0, 0, ReplacingPaint);
             blendModePaint.BlendMode = blendMode;
-            tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(latestChunk.AsT2.Surface.DrawingSurface, 0, 0,
-                blendModePaint);
+            tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(latestChunk.AsT2.Surface.DrawingSurface, 0, 0, blendModePaint);
             if (lockTransparency)
-                OperationHelper.ClampAlpha(tempChunk.Surface, committedChunk.Surface);
-            tempChunk.DrawChunkOn(surface, pos, paint, sampling);
+                OperationHelper.ClampAlpha(tempChunk.Surface.DrawingSurface, committedChunk.Surface.DrawingSurface);
+            tempChunk.DrawOnSurface(surface, pos, paint);
 
             return true;
         }
@@ -661,25 +375,8 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
     }
 
-    public bool LatestOrCommittedChunkExists()
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            var chunks = FindAllChunks();
-            foreach (var chunk in chunks)
-            {
-                if (LatestOrCommittedChunkExists(chunk))
-                    return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public bool DrawCommittedChunkOn(VecI chunkPos, ChunkResolution resolution, Canvas surface, VecD pos,
-        Paint? paint = null, SamplingOptions? samplingOptions = null)
+    public bool DrawCommittedChunkOn(VecI chunkPos, ChunkResolution resolution, DrawingSurface surface, VecI pos, Paint? paint = null)
     {
         lock (lockObject)
         {
@@ -687,7 +384,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             var chunk = GetCommittedChunk(chunkPos, resolution);
             if (chunk is null)
                 return false;
-            chunk.DrawChunkOn(surface, pos, paint, samplingOptions);
+            chunk.DrawOnSurface(surface, pos, paint);
             return true;
         }
     }
@@ -717,6 +414,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
 
     /// <summary>
     /// Tries it's best to return a committed chunk, either if it exists or if it can be created from it's high res version. Returns null if it can't.
+    /// </summary>
     private Chunk? GetCommittedChunk(VecI pos, ChunkResolution resolution)
     {
         var maybeSameRes = MaybeGetCommittedChunk(pos, resolution);
@@ -731,10 +429,10 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     }
 
     private Chunk? MaybeGetLatestChunk(VecI pos, ChunkResolution resolution)
-        => latestChunks[resolution].GetValueOrDefault(pos);
+        => latestChunks[resolution].TryGetValue(pos, out Chunk? value) ? value : null;
 
     private Chunk? MaybeGetCommittedChunk(VecI pos, ChunkResolution resolution)
-        => committedChunks[resolution].GetValueOrDefault(pos);
+        => committedChunks[resolution].TryGetValue(pos, out Chunk? value) ? value : null;
 
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
     public void AddRasterClip(ChunkyImage clippingMask)
@@ -743,8 +441,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             if (queuedOperations.Count > 0)
-                throw new InvalidOperationException(
-                    "This function can only be executed when there are no queued operations");
+                throw new InvalidOperationException("This function can only be executed when there are no queued operations");
             activeClips.Add(clippingMask);
         }
     }
@@ -756,8 +453,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             if (queuedOperations.Count > 0)
-                throw new InvalidOperationException(
-                    "This function can only be executed when there are no queued operations");
+                throw new InvalidOperationException("This function can only be executed when there are no queued operations");
             this.clippingPath = clippingPath;
         }
     }
@@ -772,8 +468,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             if (queuedOperations.Count > 0)
-                throw new InvalidOperationException(
-                    "This function can only be executed when there are no queued operations");
+                throw new InvalidOperationException("This function can only be executed when there are no queued operations");
             blendMode = mode;
         }
     }
@@ -785,8 +480,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             if (queuedOperations.Count > 0)
-                throw new InvalidOperationException(
-                    "This function can only be executed when there are no queued operations");
+                throw new InvalidOperationException("This function can only be executed when there are no queued operations");
             horizontalSymmetryAxis = position;
         }
     }
@@ -798,8 +492,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             if (queuedOperations.Count > 0)
-                throw new InvalidOperationException(
-                    "This function can only be executed when there are no queued operations");
+                throw new InvalidOperationException("This function can only be executed when there are no queued operations");
             verticalSymmetryAxis = position;
         }
     }
@@ -837,15 +530,12 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     }
 
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawEllipse(RectD location, Paintable? strokeColor, Paintable? fillColor, float strokeWidth,
-        double rotationRad = 0, bool antiAliased = false,
-        Paint? paint = null)
+    public void EnqueueDrawEllipse(RectI location, Color strokeColor, Color fillColor, int strokeWidth, Paint? paint = null)
     {
         lock (lockObject)
         {
             ThrowIfDisposed();
-            EllipseOperation operation = new(location, strokeColor, fillColor, strokeWidth, rotationRad, antiAliased,
-                paint);
+            EllipseOperation operation = new(location, strokeColor, fillColor, strokeWidth, paint);
             EnqueueOperation(operation);
         }
     }
@@ -857,13 +547,12 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     /// Surface is NOT THREAD SAFE, so if you pass a Surface here with copyImage == false you must not do anything with that surface anywhere (not even read) until CommitChanges/CancelChanges is called.
     /// </summary>
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawImage(Matrix3X3 transformMatrix, Surface image, SamplingOptions samplingOptions,
-        Paint? paint = null, bool copyImage = true)
+    public void EnqueueDrawImage(Matrix3X3 transformMatrix, Surface image, Paint? paint = null, bool copyImage = true)
     {
         lock (lockObject)
         {
             ThrowIfDisposed();
-            ImageOperation operation = new(transformMatrix, image, samplingOptions, paint, copyImage);
+            ImageOperation operation = new(transformMatrix, image, paint, copyImage);
             EnqueueOperation(operation);
         }
     }
@@ -895,52 +584,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             EnqueueOperation(operation);
         }
     }
-
-    /// <summary>
-    /// Be careful about the copyImage argument. The default is true, and this is a thread safe version without any side effects. 
-    /// It will however copy the surface right away which can be slow (in updateable changes especially). 
-    /// If copyImage is set to false, the image won't be copied and instead a reference will be stored.
-    /// Texture is NOT THREAD SAFE, so if you pass a Texture here with copyImage == false you must not do anything with that texture anywhere (not even read) until CommitChanges/CancelChanges is called.
-    /// </summary>
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawTexture(Matrix3X3 transformMatrix, Texture image, Paint? paint = null, bool copyImage = true)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            TextureOperation operation = new(transformMatrix, image, paint, copyImage);
-            EnqueueOperation(operation);
-        }
-    }
-
-    /// <summary>
-    /// Be careful about the copyImage argument, see other overload for details
-    /// </summary>
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawTexture(ShapeCorners corners, Texture image, Paint? paint = null, bool copyImage = true)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            TextureOperation operation = new(corners, image, paint, copyImage);
-            EnqueueOperation(operation);
-        }
-    }
-
-    /// <summary>
-    /// Be careful about the copyImage argument, see other overload for details
-    /// </summary>
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawTexture(VecI pos, Texture image, Paint? paint = null, bool copyImage = true)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            TextureOperation operation = new(pos, image, paint, copyImage);
-            EnqueueOperation(operation);
-        }
-    }
-
+    
     public void EnqueueApplyMask(ChunkyImage mask)
     {
         lock (lockObject)
@@ -953,8 +597,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
 
     /// <param name="customBounds">Bounds used for affected chunks, will be computed from path in O(n) if null is passed</param>
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawPath(VectorPath path, Color color, float strokeWidth, StrokeCap strokeCap,
-        BlendMode blendMode, RectI? customBounds = null)
+    public void EnqueueDrawPath(VectorPath path, Color color, float strokeWidth, StrokeCap strokeCap, BlendMode blendMode, RectI? customBounds = null)
     {
         lock (lockObject)
         {
@@ -964,99 +607,24 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
     }
 
-    /// <param name="customBounds">Bounds used for affected chunks, will be computed from path in O(n) if null is passed</param>
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawPath(VectorPath path, Paintable paintable, float strokeWidth, StrokeCap strokeCap,
-        BlendMode blendMode, PaintStyle style, bool antiAliasing, RectI? customBounds = null)
+    public void EnqueueDrawBresenhamLine(VecI from, VecI to, Color color, BlendMode blendMode)
     {
         lock (lockObject)
         {
             ThrowIfDisposed();
-            PathOperation operation = new(path, paintable, strokeWidth, strokeCap, blendMode, style, antiAliasing,
-                customBounds);
-            EnqueueOperation(operation);
-        }
-    }
-
-    /// <param name="customBounds">Bounds used for affected chunks, will be computed from path in O(n) if null is passed</param>
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawPath(VectorPath path, Paintable paintable, float strokeWidth, StrokeCap strokeCap,
-        Blender blender, PaintStyle style, bool antiAliasing, RectI? customBounds = null)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            PathOperation operation = new(path, paintable, strokeWidth, strokeCap, blender, style, antiAliasing,
-                customBounds);
-            EnqueueOperation(operation);
-        }
-    }
-
-    /// <param name="path"></param>
-    /// <param name="paintable"></param>
-    /// <param name="strokeWidth"></param>
-    /// <param name="strokeCap"></param>
-    /// <param name="blender"></param>
-    /// <param name="style"></param>
-    /// <param name="antiAliasing"></param>
-    /// <param name="customBounds">Bounds used for affected chunks, will be computed from path in O(n) if null is passed</param>
-    /// <param name="paintTransform"></param>
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueNonMirroredDrawPath(VectorPath path, Paintable paintable, float strokeWidth, StrokeCap strokeCap,
-        Blender blender, PaintStyle style, bool antiAliasing, RectI? customBounds = null, Matrix3X3? paintTransform = null)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            NonMirroredPathOperation operation = new(path, paintable, strokeWidth, strokeCap, blender, style, antiAliasing,
-                customBounds, paintTransform);
-            EnqueueOperation(operation);
-        }
-    }
-
-    /// <param name="customBounds">Bounds used for affected chunks, will be computed from path in O(n) if null is passed</param>
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueNonMirroredDrawPath(VectorPath path, Paintable paintable, float strokeWidth, StrokeCap strokeCap,
-        BlendMode blendMode, PaintStyle style, bool antiAliasing, RectI? customBounds = null, Matrix3X3? paintTransform = null)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            NonMirroredPathOperation operation = new(path, paintable, strokeWidth, strokeCap, blendMode, style, antiAliasing,
-                customBounds, paintTransform);
+            BresenhamLineOperation operation = new(from, to, color, blendMode);
             EnqueueOperation(operation);
         }
     }
 
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawBresenhamLine(VecI from, VecI to, Paintable paintable, BlendMode blendMode)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            BresenhamLineOperation operation = new(from, to, paintable, blendMode);
-            EnqueueOperation(operation);
-        }
-    }
-
-    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawSkiaLine(VecD from, VecD to, StrokeCap strokeCap, float strokeWidth, Color color,
-        BlendMode blendMode)
+    public void EnqueueDrawSkiaLine(VecI from, VecI to, StrokeCap strokeCap, float strokeWidth, Color color, BlendMode blendMode)
     {
         lock (lockObject)
         {
             ThrowIfDisposed();
             DrawingSurfaceLineOperation operation = new(from, to, strokeCap, strokeWidth, color, blendMode);
-            EnqueueOperation(operation);
-        }
-    }
-
-    public void EnqueueDrawSkiaLine(VecD from, VecD to, Paint paint)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            DrawingSurfaceLineOperation operation = new(from, to, paint);
             EnqueueOperation(operation);
         }
     }
@@ -1084,21 +652,25 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     }
 
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
-    public void EnqueueDrawCommitedChunkyImage(VecI pos, ChunkyImage image, bool flipHor = false, bool flipVer = false)
+    public void EnqueueDrawPixel(VecI pos, PixelProcessor pixelProcessor, BlendMode blendMode)
     {
         lock (lockObject)
         {
             ThrowIfDisposed();
-            ChunkyImageOperation operation = new(image, pos, flipHor, flipVer, false);
+            PixelOperation operation = new(pos, pixelProcessor, GetCommittedPixel, blendMode);
             EnqueueOperation(operation);
         }
     }
 
-    public void EnqueueDrawUpToDateChunkyImage(VecI pos, ChunkyImage image, bool flipHor = false, bool flipVer = false)
+    /// <exception cref="ObjectDisposedException">This image is disposed</exception>
+    public void EnqueueDrawChunkyImage(VecI pos, ChunkyImage image, bool flipHor = false, bool flipVer = false)
     {
-        ThrowIfDisposed();
-        ChunkyImageOperation operation = new(image, pos, flipHor, flipVer, true);
-        EnqueueOperation(operation);
+        lock (lockObject)
+        {
+            ThrowIfDisposed();
+            ChunkyImageOperation operation = new(image, pos, flipHor, flipVer);
+            EnqueueOperation(operation);
+        }
     }
 
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
@@ -1146,17 +718,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
     }
 
-
-    public void EnqueueDrawPaint(Paint paint)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            PaintOperation operation = new(paint);
-            EnqueueOperation(operation);
-        }
-    }
-
     private void EnqueueOperation(IDrawOperation operation)
     {
         List<IDrawOperation> operations = new(4) { operation };
@@ -1179,7 +740,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             if (operation.IgnoreEmptyChunks)
                 area.Chunks.IntersectWith(FindAllChunks());
             EnqueueOperation(op, area);
-            operationCounter++;
         }
     }
 
@@ -1191,7 +751,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     /// <exception cref="ObjectDisposedException">This image is disposed</exception>
     public void CancelChanges()
     {
-        using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
         lock (lockObject)
         {
             ThrowIfDisposed();
@@ -1209,9 +768,9 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             clippingPath = null;
 
             //clear latest chunks
-            foreach (var chunksOfRes in latestChunks.Values)
+            foreach (var (_, chunksOfRes) in latestChunks)
             {
-                foreach (var chunk in chunksOfRes.Values)
+                foreach (var (_, chunk) in chunksOfRes)
                 {
                     chunk.Dispose();
                 }
@@ -1231,7 +790,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     {
         lock (lockObject)
         {
-            using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
             ThrowIfDisposed();
             var affectedArea = FindAffectedArea();
 
@@ -1277,8 +835,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                 {
                     if (resolution == ChunkResolution.Full)
                     {
-                        throw new InvalidOperationException(
-                            "Trying to commit a full res chunk that wasn't fully processed");
+                        throw new InvalidOperationException("Trying to commit a full res chunk that wasn't fully processed");
                     }
                     else
                     {
@@ -1318,32 +875,22 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
                     var maybeCommitted = MaybeGetCommittedChunk(pos, resolution);
                     if (maybeCommitted is null)
                     {
-                        if (!BlendModeNeedsSource())
-                        {
-                            committedChunks[resolution].Add(pos, chunk);
-                        }
-
+                        committedChunks[resolution].Add(pos, chunk);
                         continue;
                     }
-
-                    using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
 
                     //blend
                     blendModePaint.BlendMode = blendMode;
                     if (lockTransparency)
                     {
-                        using Chunk tempChunk = Chunk.Create(ProcessingColorSpace, resolution);
-                        tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(maybeCommitted.Surface.DrawingSurface, 0, 0,
-                            ReplacingPaint);
-                        maybeCommitted.Surface.DrawingSurface.Canvas.DrawSurface(chunk.Surface.DrawingSurface, 0, 0,
-                            blendModePaint);
-                        OperationHelper.ClampAlpha(maybeCommitted.Surface,
-                            tempChunk.Surface);
+                        using Chunk tempChunk = Chunk.Create(resolution);
+                        tempChunk.Surface.DrawingSurface.Canvas.DrawSurface(maybeCommitted.Surface.DrawingSurface, 0, 0, ReplacingPaint);
+                        maybeCommitted.Surface.DrawingSurface.Canvas.DrawSurface(chunk.Surface.DrawingSurface, 0, 0, blendModePaint);
+                        OperationHelper.ClampAlpha(maybeCommitted.Surface.DrawingSurface, tempChunk.Surface.DrawingSurface);
                     }
                     else
                     {
-                        maybeCommitted.Surface.DrawingSurface.Canvas.DrawSurface(chunk.Surface.DrawingSurface, 0, 0,
-                            blendModePaint);
+                        maybeCommitted.Surface.DrawingSurface.Canvas.DrawSurface(chunk.Surface.DrawingSurface, 0, 0, blendModePaint);
                     }
 
                     chunk.Dispose();
@@ -1352,14 +899,13 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
 
         // delete committed low res chunks that weren't updated
-        foreach (var pos in latestChunks[ChunkResolution.Full].Keys)
+        foreach (var (pos, _) in latestChunks[ChunkResolution.Full])
         {
-            foreach (var resolution in latestChunks.Keys)
+            foreach (var (resolution, _) in latestChunks)
             {
                 if (resolution == ChunkResolution.Full)
                     continue;
-                if (!latestChunksData[resolution].TryGetValue(pos, out var halfChunk) ||
-                    halfChunk.QueueProgress != queuedOperations.Count)
+                if (!latestChunksData[resolution].TryGetValue(pos, out var halfChunk) || halfChunk.QueueProgress != queuedOperations.Count)
                 {
                     if (committedChunks[resolution].TryGetValue(pos, out var committedLowResChunk))
                     {
@@ -1407,28 +953,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
     }
 
-    public Dictionary<VecI, Surface> CloneAllCommitedNonEmptyChunks()
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
-            var dict = new Dictionary<VecI, Surface>();
-            foreach (var (pos, chunk) in committedChunks[ChunkResolution.Full])
-            {
-                if (chunk.FindPreciseBounds().HasValue)
-                {
-                    var surf = new Surface(chunk.Surface.ImageInfo);
-                    surf.DrawingSurface.Canvas.DrawSurface(chunk.Surface.DrawingSurface, 0, 0);
-                    dict[pos] = surf;
-                    surf.DrawingSurface.Flush();
-                }
-            }
-
-            return dict;
-        }
-    }
-
     /// <returns>
     /// Chunks affected by operations that haven't been committed yet
     /// </returns>
@@ -1440,7 +964,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             ThrowIfDisposed();
             var chunks = new HashSet<VecI>();
             RectI? rect = null;
-
+            
             for (int i = fromOperationIndex; i < queuedOperations.Count; i++)
             {
                 var (_, area) = queuedOperations[i];
@@ -1455,25 +979,13 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         }
     }
 
-    public void SetCommitedChunk(Chunk chunk, VecI pos, ChunkResolution resolution)
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            committedChunks[resolution][pos] = chunk;
-        }
-    }
-
     /// <summary>
     /// Applies all operations queued for a specific (latest) chunk. If the latest chunk doesn't exist yet, creates it. If none of the existing operations affect the chunk does nothing.
     /// </summary>
     private void MaybeCreateAndProcessQueueForChunk(VecI chunkPos, ChunkResolution resolution)
     {
         if (!latestChunksData[resolution].TryGetValue(chunkPos, out LatestChunkData chunkData))
-            chunkData = new()
-            {
-                QueueProgress = 0, IsDeleted = !committedChunks[ChunkResolution.Full].ContainsKey(chunkPos)
-            };
+            chunkData = new() { QueueProgress = 0, IsDeleted = !committedChunks[ChunkResolution.Full].ContainsKey(chunkPos) };
         if (chunkData.QueueProgress == queuedOperations.Count)
             return;
 
@@ -1496,17 +1008,15 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             }
 
             if (chunkData.QueueProgress <= i)
-                chunkData.IsDeleted = ApplyOperationToChunk(operation, affArea, combinedRasterClips, targetChunk!,
-                    chunkPos, resolution, chunkData);
+                chunkData.IsDeleted = ApplyOperationToChunk(operation, affArea, combinedRasterClips, targetChunk!, chunkPos, resolution, chunkData);
         }
 
         if (initialized)
         {
-            if (lockTransparency && !chunkData.IsDeleted &&
-                MaybeGetCommittedChunk(chunkPos, ChunkResolution.Full) is not null)
+            if (lockTransparency && !chunkData.IsDeleted && MaybeGetCommittedChunk(chunkPos, ChunkResolution.Full) is not null)
             {
                 var committed = GetCommittedChunk(chunkPos, resolution);
-                OperationHelper.ClampAlpha(targetChunk!.Surface, committed!.Surface);
+                OperationHelper.ClampAlpha(targetChunk!.Surface.DrawingSurface, committed!.Surface.DrawingSurface);
             }
 
             chunkData.QueueProgress = queuedOperations.Count;
@@ -1529,15 +1039,14 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             return new FilledChunk();
         }
 
-        var intersection = Chunk.Create(ProcessingColorSpace, resolution);
+        var intersection = Chunk.Create(resolution);
         intersection.Surface.DrawingSurface.Canvas.Clear(Colors.White);
 
         foreach (var mask in activeClips)
         {
             if (mask.CommittedChunkExists(chunkPos))
             {
-                mask.DrawCommittedChunkOn(chunkPos, resolution, intersection.Surface.DrawingSurface.Canvas, VecI.Zero,
-                    ClippingPaint);
+                mask.DrawCommittedChunkOn(chunkPos, resolution, intersection.Surface.DrawingSurface, VecI.Zero, ClippingPaint);
             }
             else
             {
@@ -1564,8 +1073,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         if (operation is ClearOperation)
             return true;
 
-        using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
-
         if (operation is IDrawOperation chunkOperation)
         {
             if (combinedRasterClips.IsT1) // Nothing is visible
@@ -1584,15 +1091,15 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             // drawing with raster clipping
             var clip = combinedRasterClips.AsT2;
 
-            using var tempChunk = Chunk.Create(ProcessingColorSpace, targetChunk.Resolution);
-            targetChunk.DrawChunkOn(tempChunk.Surface.DrawingSurface.Canvas, VecI.Zero, ReplacingPaint);
+            using var tempChunk = Chunk.Create(targetChunk.Resolution);
+            targetChunk.DrawOnSurface(tempChunk.Surface.DrawingSurface, VecI.Zero, ReplacingPaint);
 
             CallDrawWithClip(chunkOperation, operationAffectedArea.GlobalArea, tempChunk, resolution, chunkPos);
 
-            clip.DrawChunkOn(tempChunk.Surface.DrawingSurface.Canvas, VecI.Zero, ClippingPaint);
-            clip.DrawChunkOn(targetChunk.Surface.DrawingSurface.Canvas, VecI.Zero, InverseClippingPaint);
+            clip.DrawOnSurface(tempChunk.Surface.DrawingSurface, VecI.Zero, ClippingPaint);
+            clip.DrawOnSurface(targetChunk.Surface.DrawingSurface, VecI.Zero, InverseClippingPaint);
 
-            tempChunk.DrawChunkOn(targetChunk.Surface.DrawingSurface.Canvas, VecI.Zero, AddingPaint);
+            tempChunk.DrawOnSurface(targetChunk.Surface.DrawingSurface, VecI.Zero, AddingPaint);
             return false;
         }
 
@@ -1604,34 +1111,30 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         return chunkData.IsDeleted;
     }
 
-    private void CallDrawWithClip(IDrawOperation operation, RectI? operationAffectedArea, Chunk targetChunk,
-        ChunkResolution resolution, VecI chunkPos)
+    private void CallDrawWithClip(IDrawOperation operation, RectI? operationAffectedArea, Chunk targetChunk, ChunkResolution resolution, VecI chunkPos)
     {
         if (operationAffectedArea is null)
             return;
 
-        var finalTarget = targetChunk;
-
-        int count = finalTarget.Surface.DrawingSurface.Canvas.Save();
+        int count = targetChunk.Surface.DrawingSurface.Canvas.Save();
 
         float scale = (float)resolution.Multiplier();
-        if (clippingPath is not null && !clippingPath.IsDisposed && !clippingPath.IsEmpty)
+        if (clippingPath is not null && !clippingPath.IsEmpty)
         {
             using VectorPath transformedPath = new(clippingPath);
             VecD trans = -chunkPos * FullChunkSize * scale;
-
+            
             transformedPath.Transform(Matrix3X3.CreateScaleTranslation(scale, scale, (float)trans.X, (float)trans.Y));
-            finalTarget.Surface.DrawingSurface.Canvas.ClipPath(transformedPath);
+            targetChunk.Surface.DrawingSurface.Canvas.ClipPath(transformedPath);
         }
 
         VecD affectedAreaPos = operationAffectedArea.Value.TopLeft;
         VecD affectedAreaSize = operationAffectedArea.Value.Size;
         affectedAreaPos = (affectedAreaPos - chunkPos * FullChunkSize) * scale;
         affectedAreaSize = affectedAreaSize * scale;
-        finalTarget.Surface.DrawingSurface.Canvas.ClipRect(new RectD(affectedAreaPos, affectedAreaSize));
+        targetChunk.Surface.DrawingSurface.Canvas.ClipRect(new RectD(affectedAreaPos, affectedAreaSize));
 
-        operation.DrawOnChunk(finalTarget, chunkPos);
-
+        operation.DrawOnChunk(targetChunk, chunkPos);
         targetChunk.Surface.DrawingSurface.Canvas.RestoreToCount(count);
     }
 
@@ -1646,26 +1149,12 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         {
             ThrowIfDisposed();
             if (queuedOperations.Count > 0)
-                throw new InvalidOperationException(
-                    "This function can only be used when there are no queued operations");
+                throw new InvalidOperationException("This function can only be used when there are no queued operations");
             FindAndDeleteEmptyCommittedChunks();
             return committedChunks[ChunkResolution.Full].Count == 0;
         }
     }
 
-#if DEBUG
-
-    public void SaveCommitedToDesktop()
-    {
-        using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
-        var surface = Surface.ForDisplay(new VecI(LatestSize.X, LatestSize.Y));
-
-        this.DrawCommittedRegionOn(new RectI(VecI.Zero, LatestSize), ChunkResolution.Full, surface.DrawingSurface.Canvas, VecI.Zero, ReplacingPaint);
-
-        surface.SaveToDesktop();
-    }
-
-#endif
     private HashSet<VecI> FindAllChunksOutsideBounds(VecI size)
     {
         var chunks = FindAllChunks();
@@ -1675,8 +1164,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
 
     private static bool IsOutsideBounds(VecI chunkPos, VecI imageSize)
     {
-        return chunkPos.X < 0 || chunkPos.Y < 0 || chunkPos.X * FullChunkSize >= imageSize.X ||
-               chunkPos.Y * FullChunkSize >= imageSize.Y;
+        return chunkPos.X < 0 || chunkPos.Y < 0 || chunkPos.X * FullChunkSize >= imageSize.X || chunkPos.Y * FullChunkSize >= imageSize.Y;
     }
 
     private void FindAndDeleteEmptyCommittedChunks()
@@ -1707,7 +1195,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     /// </summary>
     private Chunk GetOrCreateCommittedChunk(VecI chunkPos, ChunkResolution resolution)
     {
-        using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
         // committed chunk of the same resolution exists
         Chunk? targetChunk = MaybeGetCommittedChunk(chunkPos, resolution);
         if (targetChunk is not null)
@@ -1716,7 +1203,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         // for full res chunks: nothing exists, create brand new chunk
         if (resolution == ChunkResolution.Full)
         {
-            var newChunk = Chunk.Create(ProcessingColorSpace, resolution);
+            var newChunk = Chunk.Create(resolution);
             committedChunks[resolution][chunkPos] = newChunk;
             return newChunk;
         }
@@ -1725,13 +1212,11 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         Chunk? existingFullResChunk = MaybeGetCommittedChunk(chunkPos, ChunkResolution.Full);
         if (existingFullResChunk is not null)
         {
-            var newChunk = Chunk.Create(ProcessingColorSpace, resolution);
+            var newChunk = Chunk.Create(resolution);
             newChunk.Surface.DrawingSurface.Canvas.Save();
             newChunk.Surface.DrawingSurface.Canvas.Scale((float)resolution.Multiplier());
 
-            using var snapshot = existingFullResChunk.Surface.DrawingSurface.Snapshot();
-            newChunk.Surface.DrawingSurface.Canvas.DrawImage(snapshot, 0, 0, SamplingOptions.Bilinear,
-                SmoothReplacingPaint);
+            newChunk.Surface.DrawingSurface.Canvas.DrawSurface(existingFullResChunk.Surface.DrawingSurface, 0, 0, SmoothReplacingPaint);
             newChunk.Surface.DrawingSurface.Canvas.Restore();
             committedChunks[resolution][chunkPos] = newChunk;
             return newChunk;
@@ -1740,7 +1225,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         // for low res chunks: full res version doesn't exist
         {
             GetOrCreateCommittedChunk(chunkPos, ChunkResolution.Full);
-            var newChunk = Chunk.Create(ProcessingColorSpace, resolution);
+            var newChunk = Chunk.Create(resolution);
             committedChunks[resolution][chunkPos] = newChunk;
             return newChunk;
         }
@@ -1751,7 +1236,6 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
     /// </summary>
     private Chunk GetOrCreateLatestChunk(VecI chunkPos, ChunkResolution resolution)
     {
-        using var ctx = DrawingBackendApi.Current.RenderingDispatcher.EnsureContext();
         // latest chunk exists
         Chunk? targetChunk = MaybeGetLatestChunk(chunkPos, resolution);
         if (targetChunk is not null)
@@ -1761,7 +1245,7 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
         var maybeCommittedAnyRes = MaybeGetCommittedChunk(chunkPos, resolution);
         if (maybeCommittedAnyRes is not null)
         {
-            Chunk newChunk = Chunk.Create(ProcessingColorSpace, resolution);
+            Chunk newChunk = Chunk.Create(resolution);
             if (blendMode == BlendMode.Src)
                 maybeCommittedAnyRes.Surface.CopyTo(newChunk.Surface);
             else
@@ -1777,14 +1261,14 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
             //create low res committed chunk
             var committedChunkLowRes = GetOrCreateCommittedChunk(chunkPos, resolution);
             //create latest based on it
-            Chunk newChunk = Chunk.Create(ProcessingColorSpace, resolution);
+            Chunk newChunk = Chunk.Create(resolution);
             committedChunkLowRes.Surface.CopyTo(newChunk.Surface);
             latestChunks[resolution][chunkPos] = newChunk;
             return newChunk;
         }
 
         // no previous chunks exist
-        var newLatestChunk = Chunk.Create(ProcessingColorSpace, resolution);
+        var newLatestChunk = Chunk.Create(resolution);
         newLatestChunk.Surface.DrawingSurface.Canvas.Clear();
         latestChunks[resolution][chunkPos] = newLatestChunk;
         return newLatestChunk;
@@ -1811,57 +1295,22 @@ public class ChunkyImage : IReadOnlyChunkyImage, IDisposable, ICloneable, ICache
 
     private void DisposeAll()
     {
-        foreach (var chunks in committedChunks.Values)
+        foreach (var (_, chunks) in committedChunks)
         {
-            foreach (var chunk in chunks.Values)
+            foreach (var (_, chunk) in chunks)
             {
                 chunk.Dispose();
             }
         }
 
-        foreach (var chunks in latestChunks.Values)
+        foreach (var (_, chunks) in latestChunks)
         {
-            foreach (var chunk in chunks.Values)
+            foreach (var (_, chunk) in chunks)
             {
                 chunk.Dispose();
             }
         }
 
         disposed = true;
-    }
-
-    public object Clone()
-    {
-        lock (lockObject)
-        {
-            ThrowIfDisposed();
-            ChunkyImage clone = CloneFromLatest();
-            return clone;
-        }
-    }
-
-    public int GetCacheHash()
-    {
-        HashCode hash = new HashCode();
-        hash.Add(commitCounter);
-        hash.Add(queuedOperations.Count);
-        hash.Add(operationCounter);
-
-        foreach (var queuedOperation in queuedOperations)
-        {
-            hash.Add(queuedOperation.affectedArea.GlobalArea?.GetHashCode() ?? 0);
-            hash.Add(queuedOperation.operation.GetHashCode());
-        }
-
-        hash.Add(activeClips.Count);
-        hash.Add((int)blendMode);
-        hash.Add(lockTransparency);
-        if (horizontalSymmetryAxis is not null)
-            hash.Add((int)(horizontalSymmetryAxis * 100));
-        if (verticalSymmetryAxis is not null)
-            hash.Add((int)(verticalSymmetryAxis * 100));
-        if (clippingPath is not null)
-            hash.Add(1);
-        return hash.ToHashCode();
     }
 }

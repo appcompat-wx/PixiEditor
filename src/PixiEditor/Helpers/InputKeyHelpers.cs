@@ -1,91 +1,77 @@
-﻿using Avalonia.Input;
-using PixiEditor.OperatingSystem;
+﻿using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Input;
 
 namespace PixiEditor.Helpers;
 
 internal static class InputKeyHelpers
 {
+    const string Russian = "00000419";
+    const string Ukrainian = "00000422";
+    const string UkrainianEnhanced = "00020422";
+    const string Arabic1 = "00000401";
+    const string Arabic2 = "00010401";
+    const string Arabic3 = "00020401";
+    private const string InvariantLayoutCode = "00000409"; // Also known as the US Layout
+
+    private static nint? invariantLayout;
+    
     /// <summary>
-    /// Returns the character of the <paramref name="key"/> mapped to the users keyboard layout
+    /// Returns the charcter of the <paramref name="key"/> mapped to the users keyboard layout
     /// </summary>
-    public static string GetKeyboardKey(Key key, bool forceInvariant = false) =>
-        IOperatingSystem.Current.InputKeys.GetKeyboardKey(key, forceInvariant);
-
-    public static bool ModifierUsesSymbol(KeyModifiers modifier)
+    public static string GetKeyboardKey(Key key, bool forceInvariant = false) => key switch
     {
-        return IOperatingSystem.Current.InputKeys.ModifierUsesSymbol(modifier);
-    }
+        >= Key.NumPad0 and <= Key.Divide => $"Num {GetMappedKey(key, forceInvariant)}",
+        Key.Space => nameof(Key.Space),
+        Key.Tab => nameof(Key.Tab),
+        Key.Return => "↵",
+        Key.Back => "Backspace",
+        Key.Escape => "Esc",
+        _ => GetMappedKey(key, forceInvariant),
+    };
 
-    public static Key ModifierToKey(KeyModifiers modifier)
+    private static string GetMappedKey(Key key, bool forceInvariant)
     {
-        return modifier switch
+        int virtualKey = KeyInterop.VirtualKeyFromKey(key);
+        byte[] keyboardState = new byte[256];
+
+        nint targetLayout = GetLayoutHkl(forceInvariant);
+        
+        uint scanCode = Win32.MapVirtualKeyExW((uint)virtualKey, Win32.MapType.MAPVK_VK_TO_VSC, targetLayout);
+        
+        StringBuilder stringBuilder = new(5);
+        int result = Win32.ToUnicodeEx((uint)virtualKey, scanCode, keyboardState, stringBuilder, stringBuilder.Capacity, 0, targetLayout);
+
+        string stringResult = result switch
         {
-            KeyModifiers.Alt => Key.LeftAlt,
-            KeyModifiers.Control => Key.LeftCtrl,
-            KeyModifiers.Shift => Key.LeftShift,
-            KeyModifiers.Meta => Key.LWin,
-            _ => Key.None
+            0 => key.ToString(),
+            -1 => stringBuilder.ToString().ToUpper(),
+            _ => stringBuilder[result - 1].ToString().ToUpper()
         };
+
+        return stringResult;
     }
 
-    public static bool TryGetModifierFromString(string part, out KeyModifiers modifiers)
+    private static nint GetLayoutHkl(bool forceInvariant = false)
     {
-        modifiers = KeyModifiers.None;
-        if (string.IsNullOrWhiteSpace(part)) return false;
-
-        if (part.Equals("Ctrl", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals("Control", StringComparison.OrdinalIgnoreCase))
+        if (forceInvariant)
         {
-            modifiers = KeyModifiers.Control;
-            return true;
+            invariantLayout ??= Win32.LoadKeyboardLayoutA(InvariantLayoutCode, 1);
+            return invariantLayout.Value;
+        }
+        
+        var builder = new StringBuilder(8);
+        bool success = Win32.GetKeyboardLayoutNameW(builder);
+
+        // Fallback to US layout for certain layouts. Do not prepend a 0x and make sure the string is 8 chars long
+        // Layouts can be found here https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-language-pack-default-values?view=windows-11
+        if (!success || builder.ToString() is not (Russian or Ukrainian or UkrainianEnhanced or Arabic1 or Arabic2 or Arabic3))
+        {
+            return Win32.GetKeyboardLayout(0);
         }
 
-        if (part.Equals("Shift", StringComparison.OrdinalIgnoreCase))
-        {
-            modifiers = KeyModifiers.Shift;
-            return true;
-        }
-
-        if (part.Equals("Alt", StringComparison.OrdinalIgnoreCase))
-        {
-            modifiers = KeyModifiers.Alt;
-            return true;
-        }
-
-        if (part.Equals("Meta", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals("Win", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals("Super", StringComparison.OrdinalIgnoreCase))
-        {
-            modifiers = KeyModifiers.Meta;
-            return true;
-        }
-
-        return false;
-    }
-
-    public static bool TryGetKeyFromString(string part, out Key key)
-    {
-        key = Key.None;
-        if (string.IsNullOrWhiteSpace(part)) return false;
-
-        // Try parse as enum first
-        if (Enum.TryParse(part, true, out Key parsedKey))
-        {
-            key = parsedKey;
-            return true;
-        }
-
-        // Try parse as character
-        if (part.Length == 1)
-        {
-            char c = part[0];
-            if (char.IsLetterOrDigit(c) || char.IsPunctuation(c) || char.IsSymbol(c))
-            {
-                key = (Key)char.ToUpper(c);
-                return true;
-            }
-        }
-
-        return false;
+        invariantLayout ??= Win32.LoadKeyboardLayoutA(InvariantLayoutCode, 1);
+        return invariantLayout.Value;
     }
 }

@@ -1,6 +1,5 @@
-﻿using System.Threading.Tasks;
-using Avalonia.Controls;
-using PixiEditor.ChangeableDocument.Enums;
+﻿using PixiEditor.ChangeableDocument.Enums;
+using PixiEditor.Models.Enums;
 using PixiEditor.Views.Dialogs;
 
 namespace PixiEditor.Models.Dialogs;
@@ -10,7 +9,7 @@ internal class ResizeDocumentDialog : CustomDialog
     private int height;
     private int width;
 
-    public ResizeDocumentDialog(int currentWidth, int currentHeight, Window owner, bool openResizeCanvas = false) : base(owner)
+    public ResizeDocumentDialog(int currentWidth, int currentHeight, bool openResizeCanvas = false)
     {
         Width = currentWidth;
         Height = currentHeight;
@@ -29,7 +28,7 @@ internal class ResizeDocumentDialog : CustomDialog
             if (width != value)
             {
                 width = value;
-                OnPropertyChanged(nameof(Width));
+                RaisePropertyChanged(nameof(Width));
             }
         }
     }
@@ -42,19 +41,17 @@ internal class ResizeDocumentDialog : CustomDialog
             if (height != value)
             {
                 height = value;
-                OnPropertyChanged(nameof(Height));
+                RaisePropertyChanged(nameof(Height));
             }
         }
     }
 
-    public ResamplingMethod SelectedSamplingMethod { get; set; } = ResamplingMethod.NearestNeighbor;
-
-    public override async Task<bool> ShowDialog()
+    public override bool ShowDialog()
     {
-        return OpenResizeCanvas ? await ShowResizeCanvasDialog() : await ShowResizeDocumentCanvas();
+        return OpenResizeCanvas ? ShowResizeCanvasDialog() : ShowResizeDocumentCanvas();
     }
 
-    async Task<bool> ShowDialog<T>()
+    bool ShowDialog<T>()
         where T : ResizeablePopup, new()
     {
         T popup = new T()
@@ -65,8 +62,8 @@ internal class ResizeDocumentDialog : CustomDialog
             NewSelectedUnit = SizeUnit.Pixel
         };
 
-        var result = await popup.ShowDialog<bool>(OwnerWindow);
-        if (result)
+        popup.ShowDialog();
+        if (popup.DialogResult == true)
         {
             Width = popup.NewAbsoluteWidth;
             Height = popup.NewAbsoluteHeight;
@@ -74,24 +71,18 @@ internal class ResizeDocumentDialog : CustomDialog
             {
                 ResizeAnchor = resizeCanvas.SelectedAnchorPoint;
             }
-            if(popup is ResizeDocumentPopup resizeDocument)
-            {
-                SelectedSamplingMethod = resizeDocument.Sampling;
-            }
-
-            return true;
         }
 
-        return false;
+        return (bool)popup.DialogResult;
     }
 
-    private async Task<bool> ShowResizeDocumentCanvas()
+    private bool ShowResizeDocumentCanvas()
     {
-        return await ShowDialog<ResizeDocumentPopup>();
+        return ShowDialog<ResizeDocumentPopup>();
     }
 
-    private async Task<bool> ShowResizeCanvasDialog()
+    private bool ShowResizeCanvasDialog()
     {
-        return await ShowDialog<ResizeCanvasPopup>();
+        return ShowDialog<ResizeCanvasPopup>();
     }
 }

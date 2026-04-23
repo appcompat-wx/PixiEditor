@@ -1,20 +1,16 @@
 ﻿using System.Diagnostics;
-using Avalonia.Threading;
-using Drawie.Backend.Core;
-using PixiEditor.ChangeableDocument;
+using System.Windows;
+using System.Windows.Threading;
+using ChunkyImageLib.DataHolders;
 using PixiEditor.ChangeableDocument.Actions;
-using PixiEditor.ChangeableDocument.Actions.Generated;
 using PixiEditor.ChangeableDocument.Actions.Undo;
 using PixiEditor.ChangeableDocument.ChangeInfos;
-using Drawie.Backend.Core.Bridge;
-using PixiEditor.ChangeableDocument.ChangeInfos.NodeGraph;
-using PixiEditor.ChangeableDocument.Rendering;
-using PixiEditor.Extensions.CommonApi.UserPreferences.Settings.PixiEditor;
+using PixiEditor.DrawingApi.Core.Numerics;
 using PixiEditor.Helpers;
-using PixiEditor.Models.DocumentModels.Public;
 using PixiEditor.Models.DocumentPassthroughActions;
-using PixiEditor.Models.Handlers;
 using PixiEditor.Models.Rendering;
+using PixiEditor.Models.Rendering.RenderInfos;
+using PixiEditor.ViewModels.SubViewModels.Document;
 
 namespace PixiEditor.Models.DocumentModels;
 #nullable enable
@@ -22,337 +18,201 @@ internal class ActionAccumulator
 {
     private bool executing = false;
 
-    private List<(ActionSource source, IAction action)> queuedActions = new();
-    private IDocument document;
+    private List<IAction> queuedActions = new();
+    private DocumentViewModel document;
     private DocumentInternalParts internals;
 
+    private CanvasUpdater canvasUpdater;
     private MemberPreviewUpdater previewUpdater;
 
-    private bool isChangeBlockActive = false;
-
-    public ActionAccumulator(IDocument doc, DocumentInternalParts internals)
+    public ActionAccumulator(DocumentViewModel doc, DocumentInternalParts internals)
     {
         this.document = doc;
         this.internals = internals;
 
+        canvasUpdater = new(doc, internals);
         previewUpdater = new(doc, internals);
-    }
-
-    public void StartChangeBlock()
-    {
-        if (isChangeBlockActive)
-            throw new InvalidOperationException("Change block is already active");
-
-        isChangeBlockActive = true;
-    }
-
-    public void EndChangeBlock()
-    {
-        isChangeBlockActive = false;
-        queuedActions.Add((ActionSource.Automated, new ChangeBoundary_Action()));
-        TryExecuteAccumulatedActionsSync();
     }
 
     public void AddFinishedActions(params IAction[] actions)
     {
-        foreach (var action in actions)
-        {
-            queuedActions.Add((ActionSource.User, action));
-        }
-
-        if (!isChangeBlockActive)
-        {
-            queuedActions.Add((ActionSource.Automated, new ChangeBoundary_Action()));
-            TryExecuteAccumulatedActions();
-        }
+        queuedActions.AddRange(actions);
+        queuedActions.Add(new ChangeBoundary_Action());
+        TryExecuteAccumulatedActions();
     }
 
     public void AddActions(params IAction[] actions)
     {
-        foreach (var action in actions)
-        {
-            queuedActions.Add((ActionSource.User, action));
-        }
-
-        if (!isChangeBlockActive)
-        {
-            TryExecuteAccumulatedActions();
-        }
-    }
-
-    public void AddActions(ActionSource actionSource, params IAction[] actions)
-    {
-        foreach (var action in actions)
-        {
-            queuedActions.Add((actionSource, action));
-        }
-
-        if (!isChangeBlockActive)
-        {
-            TryExecuteAccumulatedActions();
-        }
-    }
-
-    public void AddActions(ActionSource source, IAction action)
-    {
-        queuedActions.Add((source, action));
+        queuedActions.AddRange(actions);
         TryExecuteAccumulatedActions();
     }
 
-    internal async Task TryExecuteAccumulatedActions()
+    private async void TryExecuteAccumulatedActions()
     {
-        if (executing || queuedActions.Count == 0 || document.IsDisposed || internals.Tracker.IsRunning)
+        if (executing || queuedActions.Count == 0)
             return;
         executing = true;
-        try
+        DispatcherTimer busyTimer = new DispatcherTimer() { Interval = TimeSpan.FromMilliseconds(2000) };
+        busyTimer.Tick += (_, _) =>
         {
-            while (queuedActions.Count > 0)
+            busyTimer.Stop();
+            document.Busy = true;
+        };
+        busyTimer.Start();
+
+        while (queuedActions.Count > 0)
+        {
+            // select actions to be processed
+            var toExecute = queuedActions;
+            queuedActions = new List<IAction>();
+
+            // pass them to changeabledocument for processing
+            List<IChangeInfo?> changes;
+            if (AreAllPassthrough(toExecute))
+                changes = toExecute.Select(a => (IChangeInfo?)a).ToList();
+            else
+                changes = await internals.Tracker.ProcessActions(toExecute);
+
+            // update viewmodels based on changes
+            List<IChangeInfo> optimizedChanges = ChangeInfoListOptimizer.Optimize(changes);
+            bool undoBoundaryPassed = toExecute.Any(static action => action is ChangeBoundary_Action or Redo_Action or Undo_Action);
+            bool viewportRefreshRequest = toExecute.Any(static action => action is RefreshViewport_PassthroughAction);
+            foreach (IChangeInfo info in optimizedChanges)
             {
-                var toExecute = queuedActions;
-                queuedActions = new();
+                internals.Updater.ApplyChangeFromChangeInfo(info);
+            }
+            if (undoBoundaryPassed)
+                internals.Updater.AfterUndoBoundaryPassed();
 
-                List<IChangeInfo?> changes;
+            // render changes
+            // If you are a sane person or maybe just someone who reads WPF documentation, you might think that the reasonable order of operations should be
+            // 1. Lock the writeable bitmaps
+            // 2. Update their contents
+            // 3. Add dirty rectangles
+            // 4. Unlock them
+            // As it turns out, doing operations in this order leads to WPF render thread crashing in some circumstatances.
+            // Then the whole app freezes without throwing any errors, because the UI thread is blocked on a mutex, waiting for the dead render thread.
+            // This is despite the order clearly being adviced in the documentations here: https://docs.microsoft.com/en-us/dotnet/api/system.windows.media.imaging.writeablebitmap?view=windowsdesktop-6.0&viewFallbackFrom=net-6.0#remarks
+            // Because of that, I'm executing the operations in the order that makes a lot less sense:
+            // 1. Update the contents of the bitmaps
+            // 2. Lock Them
+            // 3. Add dirty rectangles
+            // 4. Unlock
+            // The locks clearly do nothing useful here, and I'm only calling them because WriteableBitmap checks if it's locked before letting you add dirty rectangles.
+            // Really, the locks are supposed to prevent me from updating the bitmap contents in step 1, but they can't since I'm doing direct unsafe memory copying
+            // Somehow this all works
+            // Also, there is a bug report for this on github https://github.com/dotnet/wpf/issues/5816
 
-                if (internals.Tracker.IsDisposed)
-                    return;
+            // update the contents of the bitmaps
+            var affectedAreas = new AffectedAreasGatherer(internals.Tracker, optimizedChanges);
+            List<IRenderInfo> renderResult = new();
+            renderResult.AddRange(await canvasUpdater.UpdateGatheredChunks(affectedAreas, undoBoundaryPassed || viewportRefreshRequest));
+            renderResult.AddRange(await previewUpdater.UpdateGatheredChunks(affectedAreas, undoBoundaryPassed));
 
-                bool allPassthrough = AreAllPassthrough(toExecute);
-                if (allPassthrough)
-                {
-                    changes = toExecute.Select(a => (IChangeInfo?)a.action).ToList();
-                }
-                else
-                {
-                    changes = await internals.Tracker.ProcessActions(toExecute);
-                }
+            // lock bitmaps
+            foreach (var (_, bitmap) in document.LazyBitmaps)
+            {
+                bitmap.Lock();
+            }
+            if (undoBoundaryPassed)
+                LockPreviewBitmaps(document.StructureRoot);
 
-                List<IChangeInfo> optimizedChanges = ChangeInfoListOptimizer.Optimize(changes);
-                bool undoBoundaryPassed =
-                    toExecute.Any(static action =>
-                        action.action is ChangeBoundary_Action or Redo_Action or Undo_Action);
-                bool viewportRefreshRequest =
-                    toExecute.Any(static action => action.action is RefreshViewport_PassthroughAction);
-                bool refreshPreviewsRequest =
-                    toExecute.Any(static action => action.action is RefreshPreviews_PassthroughAction);
-                bool refreshPreviewRequest =
-                    toExecute.Any(static action => action.action is RefreshPreview_PassthroughAction);
-                bool changeFrameRequest =
-                    toExecute.Any(static action => action.action is SetActiveFrame_PassthroughAction);
-                bool debugRecordRequest =
-                    toExecute.Any(static action => action.action is DebugRecordFrame_PassthroughAction);
+            // add dirty rectangles
+            AddDirtyRects(renderResult);
 
-                foreach (IChangeInfo info in optimizedChanges)
-                {
-                    internals.Updater.ApplyChangeFromChangeInfo(info);
-                }
+            // unlock bitmaps
+            foreach (var (_, bitmap) in document.LazyBitmaps)
+            {
+                bitmap.Unlock();
+            }
+            if (undoBoundaryPassed)
+                UnlockPreviewBitmaps(document.StructureRoot);
 
-                if (undoBoundaryPassed)
-                    internals.Updater.AfterUndoBoundaryPassed();
-
-                var affectedAreas = new AffectedAreasGatherer(document.AnimationHandler.ActiveFrameTime,
-                    internals.Tracker,
-                    optimizedChanges, refreshPreviewsRequest);
-
-                bool previewsDisabled = PixiEditorSettings.Performance.DisablePreviews.Value;
-                bool updateDelayed = undoBoundaryPassed || viewportRefreshRequest || changeFrameRequest ||
-                                     document.SizeBindable.LongestAxis <= LiveUpdatePerformanceThreshold;
-
-                Dictionary<Guid, List<PreviewRenderRequest>>? previewTextures = null;
-
-                if (!previewsDisabled)
-                {
-                    if (undoBoundaryPassed || viewportRefreshRequest || refreshPreviewsRequest ||
-                        refreshPreviewRequest || changeFrameRequest ||
-                        document.SizeBindable.LongestAxis <= LiveUpdatePerformanceThreshold)
-                    {
-                        previewTextures = previewUpdater.GatherPreviewsToUpdate(
-                            affectedAreas.ChangedMembers,
-                            affectedAreas.ChangedMasks,
-                            affectedAreas.ChangedNodes, affectedAreas.ChangedKeyFrames,
-                            affectedAreas.IgnoreAnimationPreviews,
-                            undoBoundaryPassed || refreshPreviewsRequest || refreshPreviewRequest);
-                    }
-                }
-
-                List<Action>? updatePreviewActions = previewTextures?.Values
-                    .Select(x => x.Select(r => r.TextureUpdatedAction))
-                    .SelectMany(x => x).ToList();
-
-                bool immediateRender = affectedAreas.MainImageArea.Chunks.Count > 0 && !allPassthrough;
-
-                if (internals.Tracker.IsDisposed)
-                    return;
-
-                try
-                {
-                    if (debugRecordRequest)
-                    {
-                        await document.SceneRenderer.RecordRender(internals.State.Viewports,
-                            affectedAreas.MainImageArea,
-                            !previewsDisabled && updateDelayed, previewTextures, immediateRender);
-                    }
-                    else
-                    {
-                        await document.SceneRenderer.RenderAsync(internals.State.Viewports, affectedAreas.MainImageArea,
-                            !previewsDisabled && updateDelayed, previewTextures, immediateRender);
-                    }
-                }
-                catch (ObjectDisposedException ex)
-                {
-                    // Document or renderer was disposed during await
-                    #if DEBUG
-                    Debug.WriteLine($"Rendering aborted due to disposed exception: {ex}");
-                    #endif
-                    return;
-                }
-                finally
-                {
-                    NotifyUpdatedPreviews(updatePreviewActions);
-                }
+            // force refresh viewports for better responsiveness
+            foreach (var (_, value) in internals.State.Viewports)
+            {
+                if (!value.Delayed)
+                    value.InvalidateVisual();
             }
         }
-        catch (Exception e)
-        {
-            document.Busy = false;
-            executing = false;
-#if DEBUG
-            Console.WriteLine(e);
-#endif
-            CrashHelper.SendExceptionInfo(e);
-            throw;
-        }
 
+        busyTimer.Stop();
         if (document.Busy)
             document.Busy = false;
         executing = false;
     }
 
-    internal void TryExecuteAccumulatedActionsSync()
-    {
-        if (executing || queuedActions.Count == 0 || internals.Tracker.IsRunning || document.IsDisposed)
-            return;
-        executing = true;
-        try
-        {
-            while (queuedActions.Count > 0)
-            {
-                var toExecute = queuedActions;
-                queuedActions = new();
-
-                List<IChangeInfo?> changes;
-                bool allPassthrough = AreAllPassthrough(toExecute);
-                if (allPassthrough)
-                {
-                    changes = toExecute.Select(a => (IChangeInfo?)a.action).ToList();
-                }
-                else
-                {
-                    changes = internals.Tracker.ProcessActionsSync(toExecute);
-                }
-
-                List<IChangeInfo> optimizedChanges = ChangeInfoListOptimizer.Optimize(changes);
-                bool undoBoundaryPassed =
-                    toExecute.Any(static action =>
-                        action.action is ChangeBoundary_Action or Redo_Action or Undo_Action);
-                bool viewportRefreshRequest =
-                    toExecute.Any(static action => action.action is RefreshViewport_PassthroughAction);
-                bool refreshPreviewsRequest =
-                    toExecute.Any(static action => action.action is RefreshPreviews_PassthroughAction);
-                bool refreshPreviewRequest =
-                    toExecute.Any(static action => action.action is RefreshPreview_PassthroughAction);
-                bool changeFrameRequest =
-                    toExecute.Any(static action => action.action is SetActiveFrame_PassthroughAction);
-
-                foreach (IChangeInfo info in optimizedChanges)
-                {
-                    internals.Updater.ApplyChangeFromChangeInfo(info);
-                }
-
-                if (undoBoundaryPassed)
-                    internals.Updater.AfterUndoBoundaryPassed();
-
-                var affectedAreas = new AffectedAreasGatherer(document.AnimationHandler.ActiveFrameTime,
-                    internals.Tracker,
-                    optimizedChanges, refreshPreviewsRequest);
-
-                bool previewsDisabled = PixiEditorSettings.Performance.DisablePreviews.Value;
-                bool updateDelayed = undoBoundaryPassed || viewportRefreshRequest || changeFrameRequest ||
-                                     document.SizeBindable.LongestAxis <= LiveUpdatePerformanceThreshold;
-
-                Dictionary<Guid, List<PreviewRenderRequest>>? previewTextures = null;
-
-                if (!previewsDisabled)
-                {
-                    if (undoBoundaryPassed || viewportRefreshRequest || refreshPreviewsRequest ||
-                        refreshPreviewRequest || changeFrameRequest ||
-                        document.SizeBindable.LongestAxis <= LiveUpdatePerformanceThreshold)
-                    {
-                        previewTextures = previewUpdater.GatherPreviewsToUpdate(
-                            affectedAreas.ChangedMembers,
-                            affectedAreas.ChangedMasks,
-                            affectedAreas.ChangedNodes, affectedAreas.ChangedKeyFrames,
-                            affectedAreas.IgnoreAnimationPreviews && !refreshPreviewsRequest,
-                            undoBoundaryPassed || refreshPreviewsRequest || refreshPreviewRequest);
-                    }
-                }
-
-                List<Action>? updatePreviewActions = previewTextures?.Values
-                    .Select(x => x.Select(r => r.TextureUpdatedAction))
-                    .SelectMany(x => x).ToList();
-
-                try
-                {
-                    document.SceneRenderer.RenderSync(internals.State.Viewports, affectedAreas.MainImageArea,
-                        !previewsDisabled && updateDelayed, previewTextures);
-                }
-                catch (ObjectDisposedException)
-                {
-                    // Document or renderer was disposed during await
-                    return;
-                }
-                finally
-                {
-                    NotifyUpdatedPreviews(updatePreviewActions);
-                }
-            }
-        }
-        catch (Exception e)
-        {
-            document.Busy = false;
-            executing = false;
-#if DEBUG
-            Console.WriteLine(e);
-#endif
-            CrashHelper.SendExceptionInfo(e);
-            throw;
-        }
-
-        if (document.Busy)
-            document.Busy = false;
-        executing = false;
-    }
-
-    private static void NotifyUpdatedPreviews(List<Action>? updatePreviewActions)
-    {
-        if (updatePreviewActions != null)
-        {
-            foreach (var action in updatePreviewActions)
-            {
-                action();
-            }
-        }
-    }
-
-    private const int LiveUpdatePerformanceThreshold = 2048;
-
-    private bool AreAllPassthrough(List<(ActionSource, IAction)> actions)
+    private bool AreAllPassthrough(List<IAction> actions)
     {
         foreach (var action in actions)
         {
-            if (action.Item2 is not IChangeInfo)
+            if (action is not IChangeInfo)
                 return false;
         }
-
         return true;
+    }
+
+    private void LockPreviewBitmaps(FolderViewModel root)
+    {
+        foreach (var child in root.Children)
+        {
+            child.PreviewBitmap?.Lock();
+            child.MaskPreviewBitmap?.Lock();
+            if (child is FolderViewModel innerFolder)
+                LockPreviewBitmaps(innerFolder);
+        }
+        document.PreviewBitmap.Lock();
+    }
+
+    private void UnlockPreviewBitmaps(FolderViewModel root)
+    {
+        foreach (var child in root.Children)
+        {
+            child.PreviewBitmap?.Unlock();
+            child.MaskPreviewBitmap?.Unlock();
+            if (child is FolderViewModel innerFolder)
+                UnlockPreviewBitmaps(innerFolder);
+        }
+        document.PreviewBitmap.Unlock();
+    }
+
+    private void AddDirtyRects(List<IRenderInfo> changes)
+    {
+        foreach (IRenderInfo renderInfo in changes)
+        {
+            switch (renderInfo)
+            {
+                case DirtyRect_RenderInfo info:
+                    {
+                        var bitmap = document.LazyBitmaps[info.Resolution];
+                        RectI finalRect = new RectI(VecI.Zero, new(bitmap.PixelWidth, bitmap.PixelHeight));
+
+                        RectI dirtyRect = new RectI(info.Pos, info.Size).Intersect(finalRect);
+                        bitmap.AddDirtyRect(new(dirtyRect.Left, dirtyRect.Top, dirtyRect.Width, dirtyRect.Height));
+                    }
+                    break;
+                case PreviewDirty_RenderInfo info:
+                    {
+                        var bitmap = document.StructureHelper.Find(info.GuidValue)?.PreviewBitmap;
+                        if (bitmap is null)
+                            continue;
+                        bitmap.AddDirtyRect(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight));
+                    }
+                    break;
+                case MaskPreviewDirty_RenderInfo info:
+                    {
+                        var bitmap = document.StructureHelper.Find(info.GuidValue)?.MaskPreviewBitmap;
+                        if (bitmap is null)
+                            continue;
+                        bitmap.AddDirtyRect(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight));
+                    }
+                    break;
+                case CanvasPreviewDirty_RenderInfo:
+                    {
+                        document.PreviewBitmap.AddDirtyRect(new Int32Rect(0, 0, document.PreviewBitmap.PixelWidth, document.PreviewBitmap.PixelHeight));
+                    }
+                    break;
+            }
+        }
     }
 }

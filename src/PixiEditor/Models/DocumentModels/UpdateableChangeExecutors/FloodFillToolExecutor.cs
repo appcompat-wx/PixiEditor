@@ -1,14 +1,10 @@
-﻿using PixiEditor.ChangeableDocument.Actions.Generated;
-using PixiEditor.ChangeableDocument.Actions.Undo;
-using Drawie.Backend.Core.ColorsImpl;
-using Drawie.Backend.Core.Numerics;
-using PixiEditor.Extensions.CommonApi.Palettes;
-using PixiEditor.Models.Handlers;
-using PixiEditor.Models.Handlers.Tools;
-using PixiEditor.Models.Tools;
-using Drawie.Numerics;
-using PixiEditor.ChangeableDocument.Enums;
-using PixiEditor.Models.Controllers.InputDevice;
+﻿using PixiEditor.ChangeableDocument.Actions.Undo;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.Extensions.Palettes;
+using PixiEditor.Models.Enums;
+using PixiEditor.ViewModels.SubViewModels.Document;
+using PixiEditor.ViewModels.SubViewModels.Tools.Tools;
 
 namespace PixiEditor.Models.DocumentModels.UpdateableChangeExecutors;
 #nullable enable
@@ -18,45 +14,38 @@ internal class FloodFillToolExecutor : UpdateableChangeExecutor
     private bool drawOnMask;
     private Guid memberGuid;
     private Color color;
-    private float tolerance;
-    private FloodFillMode fillMode;
-    private bool contiguous;
 
     public override ExecutionState Start()
     {
-        var fillTool = GetHandler<IFloodFillToolHandler>();
-        IColorsHandler? colorsVM = GetHandler<IColorsHandler>();
+        var fillTool = ViewModelMain.Current?.ToolsSubViewModel.GetTool<FloodFillToolViewModel>();
+        ColorsViewModel? colorsVM = ViewModelMain.Current?.ColorsSubViewModel;
         var member = document!.SelectedStructureMember;
-        color = colorsVM!.PrimaryColor;
 
         if (fillTool is null || member is null || colorsVM is null)
             return ExecutionState.Error;
-        drawOnMask = member is ILayerHandler layer ? layer.ShouldDrawOnMask : true;
+        drawOnMask = member is LayerViewModel layer ? layer.ShouldDrawOnMask : true;
         if (drawOnMask && !member.HasMaskBindable)
             return ExecutionState.Error;
-        if (!drawOnMask && member is not ILayerHandler)
+        if (!drawOnMask && member is not LayerViewModel)
             return ExecutionState.Error;
 
         colorsVM.AddSwatch(new PaletteColor(color.R, color.G, color.B));
-        memberGuid = member.Id;
+        memberGuid = member.GuidValue;
         considerAllLayers = fillTool.ConsiderAllLayers;
         color = colorsVM.PrimaryColor;
         var pos = controller!.LastPixelPosition;
-        tolerance = fillTool.Tolerance;
-        fillMode = fillTool.FillMode;
-        contiguous = fillTool.Contiguous;
 
-        internals!.ActionAccumulator.AddActions(new FloodFill_Action(memberGuid, pos, color, considerAllLayers, tolerance, fillMode, drawOnMask, contiguous, document!.AnimationHandler.ActiveFrameBindable));
+        internals!.ActionAccumulator.AddActions(new FloodFill_Action(memberGuid, pos, color, considerAllLayers, drawOnMask));
 
         return ExecutionState.Success;
     }
 
-    public override void OnPixelPositionChange(VecI pos, MouseOnCanvasEventArgs args)
+    public override void OnPixelPositionChange(VecI pos)
     {
-        internals!.ActionAccumulator.AddActions(new FloodFill_Action(memberGuid, pos, color, considerAllLayers, tolerance, fillMode, drawOnMask, contiguous, document!.AnimationHandler.ActiveFrameBindable));
+        internals!.ActionAccumulator.AddActions(new FloodFill_Action(memberGuid, pos, color, considerAllLayers, drawOnMask));
     }
 
-    public override void OnLeftMouseButtonUp(VecD argsPositionOnCanvas)
+    public override void OnLeftMouseButtonUp()
     {
         internals!.ActionAccumulator.AddActions(new ChangeBoundary_Action());
         onEnded!(this);

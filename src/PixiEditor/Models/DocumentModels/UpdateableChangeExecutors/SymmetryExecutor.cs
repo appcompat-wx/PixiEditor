@@ -1,7 +1,6 @@
-﻿using PixiEditor.ChangeableDocument.Actions.Generated;
-using PixiEditor.ChangeableDocument.Enums;
-using PixiEditor.Models.Tools;
-using PixiEditor.Views.Overlays.SymmetryOverlay;
+﻿using PixiEditor.ChangeableDocument.Enums;
+using PixiEditor.Models.Enums;
+using PixiEditor.Views.UserControls.SymmetryOverlay;
 
 namespace PixiEditor.Models.DocumentModels.UpdateableChangeExecutors;
 internal class SymmetryExecutor : UpdateableChangeExecutor

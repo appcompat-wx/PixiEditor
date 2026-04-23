@@ -1,5 +1,5 @@
 ﻿using System.Runtime.CompilerServices;
-using Drawie.Backend.Core.ColorsImpl;
+using PixiEditor.DrawingApi.Core.ColorsImpl;
 
 namespace ChunkyImageLib.DataHolders;
 
@@ -21,45 +21,28 @@ public struct ColorBounds
 
     public float UpperA { get; set; }
 
-    public ColorBounds(ColorF color, double tolerance = 0)
+    public ColorBounds(Color color)
     {
-        float a = color.A;
+        static (float lower, float upper) FindInclusiveBoundaryPremul(byte channel, float alpha)
+        {
+            float subHalf = channel > 0 ? channel - .5f : channel;
+            float addHalf = channel < 255 ? channel + .5f : channel;
+            return (subHalf * alpha / 255f, addHalf * alpha / 255f);
+        }
+
+        static (float lower, float upper) FindInclusiveBoundary(byte channel)
+        {
+            float subHalf = channel > 0 ? channel - .5f : channel;
+            float addHalf = channel < 255 ? channel + .5f : channel;
+            return (subHalf / 255f, addHalf / 255f);
+        }
+
+        float a = color.A / 255f;
 
         (LowerR, UpperR) = FindInclusiveBoundaryPremul(color.R, a);
-        LowerR -= (float)tolerance;
-        UpperR += (float)tolerance;
-        
         (LowerG, UpperG) = FindInclusiveBoundaryPremul(color.G, a);
-        LowerG -= (float)tolerance;
-        UpperG += (float)tolerance;
-        
         (LowerB, UpperB) = FindInclusiveBoundaryPremul(color.B, a);
-        LowerB -= (float)tolerance;
-        UpperB += (float)tolerance;
-        
         (LowerA, UpperA) = FindInclusiveBoundary(color.A);
-        LowerA -= (float)tolerance;
-        UpperA += (float)tolerance;
-    }
-
-    private static (float lower, float upper) FindInclusiveBoundaryPremul(float channel, float alpha)
-    {
-        var step = 1f / 255f;
-        float subHalf = channel > 0 ? channel - step : channel;
-        float addHalf = channel < 1 ? channel + step : channel;
-
-        var lower = subHalf * alpha;
-        var upper = addHalf * alpha;
-
-        return (lower, upper);
-    }
-
-    private static (float lower, float upper) FindInclusiveBoundary(float channel)
-    {
-        float halfStep = 0.5f / 255f;
-        float subHalf = channel > 0 ? channel - halfStep : channel;
-        float addHalf = channel < 1 ? channel + halfStep : channel;
-        return (subHalf, addHalf);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -80,12 +63,12 @@ public struct ColorBounds
         return true;
     }
 
-    public bool IsWithinBounds(ColorF toCompare)
+    public bool IsWithinBounds(Color toCompare)
     {
-        float a = toCompare.A;
-        float r = (toCompare.R) * a;
-        float g = (toCompare.G) * a;
-        float b = (toCompare.B) * a;
+        float a = toCompare.A / 255f;
+        float r = (toCompare.R / 255f) * a;
+        float g = (toCompare.G / 255f) * a;
+        float b = (toCompare.B / 255f) * a;
         
         if (r < LowerR || r > UpperR)
             return false;

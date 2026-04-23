@@ -2,7 +2,6 @@
 
 public enum StructureMemberType
 {
-    ImageLayer,
-    Folder,
-    Document
+    Layer,
+    Folder
 }

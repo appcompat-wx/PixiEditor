@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "ItzivIdUGWE=",
+  "success": true,
+  "projectFilePath": "C:\\AppBuild\\PixiEditorDotNetCore\\src\\PixiEditor.DrawingApi.Core\\PixiEditor.DrawingApi.Core.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\appcompat\\.nuget\\packages\\stylecop.analyzers\\1.1.118\\stylecop.analyzers.1.1.118.nupkg.sha512"
+  ],
+  "logs": []
+}

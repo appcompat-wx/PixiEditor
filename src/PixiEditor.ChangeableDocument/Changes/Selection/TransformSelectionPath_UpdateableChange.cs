@@ -1,6 +1,5 @@
-﻿using Drawie.Backend.Core.Numerics;
-using Drawie.Backend.Core.Vector;
-using Drawie.Numerics;
+﻿using PixiEditor.DrawingApi.Core.Numerics;
+using PixiEditor.DrawingApi.Core.Surface.Vector;
 
 namespace PixiEditor.ChangeableDocument.Changes.Selection;
 internal class TransformSelectionPath_UpdateableChange : UpdateableChange

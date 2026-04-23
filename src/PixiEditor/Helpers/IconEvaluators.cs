@@ -1,68 +1,53 @@
 ﻿using System.Globalization;
-using System.Reflection;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using PixiEditor.Models.Commands.Search;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using PixiEditor.Models.Commands.Attributes;
 using PixiEditor.Models.Commands.Attributes.Evaluators;
-using PixiEditor.Models.Commands.Commands;
+using PixiEditor.Models.Commands.Search;
+using Command = PixiEditor.Models.Commands.Commands.Command;
 
 namespace PixiEditor.Helpers;
 
 internal static class IconEvaluators
 {
-    public static Dictionary<string, Bitmap> images = new();
+    private static readonly FontFamily segeoMdl2 = new FontFamily("Segoe MDL2 Assets");
 
-    [Evaluator.Icon("PixiEditor.BitmapIcon")]
-    public static IImage GetBitmapIcon(object parameter)
+    [Evaluator.Icon("PixiEditor.FontIcon")]
+    public static ImageSource GetFontIcon(object parameter)
     {
-        string path = GetDefaultPath(parameter as Command);
+        string symbolCode = GetIconName(parameter);
 
-        var image = images.GetValueOrDefault(path);
-        if (image is not null)
-            return image;
-            
-        Uri uri = new($"avares://{Assembly.GetExecutingAssembly().GetName().Name}/{path}");
-        if (!AssetLoader.Exists(uri))
-            return null;
-            
-        image = new Bitmap(AssetLoader.Open(uri));
-        images.Add(path, image);
+        var textBlock = new TextBlock
+        {
+            FontFamily = segeoMdl2,
+            Foreground = Brushes.White,
+            Text = char.ConvertFromUtf32(int.Parse(symbolCode, NumberStyles.HexNumber)),
+        };
 
-        return image;
+        var brush = new VisualBrush
+        {
+            Visual = textBlock,
+            Stretch = Stretch.Uniform
+        };
+
+        var drawing = new GeometryDrawing
+        {
+            Brush = brush,
+            Geometry = new RectangleGeometry(
+                new Rect(0, 0, 32, 32))
+        };
+
+        return new DrawingImage(drawing);
     }
-    
-    public static string GetDefaultPath(Command command)
+
+    private static string GetIconName(object parameter)
     {
-        string path;
-
-        if (command.Icon != null)
+        return parameter switch
         {
-            if (command.Icon.StartsWith('@'))
-            {
-                path = command.Icon[1..];
-            }
-            else if (command.Icon.StartsWith('$'))
-            {
-                path = $"Images/Commands/{command.Icon[1..].Replace('.', '/')}.png";
-            }
-            else
-            {
-                path = $"Images/{command.Icon}";
-            }
-        }
-        else
-        {
-            path = $"Images/Commands/{command.InternalName.Replace('.', '/')}.png";
-        }
-
-        if (path.StartsWith("/"))
-        {
-            path = path[1..];
-        }
-
-        return path;
+            Command command => command.IconPath,
+            CommandSearchResult cmdResult => cmdResult.Command.IconPath,
+            _ => throw new NotImplementedException($"Parameter typeof {parameter.GetType()} has not been implemented yet.")
+        };
     }
 }
